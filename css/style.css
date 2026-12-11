@@ -285,9 +285,17 @@ output {
 
 /* ---------- palco ---------- */
 
+.center-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
 .stage {
   position: relative;
-  min-width: 0;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -330,21 +338,18 @@ output {
 .pill.single, .pill.empty { color: var(--muted); }
 
 .side-view {
-  position: absolute;
-  bottom: 16px;
-  left: 16px;
   display: flex;
   flex-direction: column;
-  width: 340px;
-  height: 138px;
-  padding: 8px 10px 6px;
-  background: rgba(8, 13, 22, 0.82);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  backdrop-filter: blur(6px);
+  width: 100%;
+  height: 150px;
+  flex: none;
+  padding: 8px 0 6px;
+  background: rgba(8, 13, 22, 0.96);
+  border-top: 1px solid var(--border);
 }
 
 .side-view header {
+  padding: 0 10px;
   display: flex;
   justify-content: space-between;
   font-size: 10px;
@@ -430,7 +435,6 @@ output {
 
 @media (max-width: 1200px) {
   .app { grid-template-columns: 300px minmax(0, 1fr) 268px; }
-  .side-view { width: 260px; }
 }
 
 @media (max-width: 980px) {
