@@ -18,6 +18,7 @@
     showBelts: true,
     showRings: true,
     selectedId: null,
+    sideHoverId: null,
     simYears: 0,
     merged: false,
     snapshot: []
@@ -322,6 +323,7 @@
     R.draw(state.bodies, {
       trails: state.trails,
       selectedId: state.selectedId,
+      sideHoverId: state.sideHoverId,
       showBelts: state.showBelts,
       showRings: state.showRings
     });
@@ -339,7 +341,9 @@
   // ---------- interação no canvas ----------
 
   const canvas = document.getElementById('view');
+  const sideCanvas = document.getElementById('side');
   const tooltip = document.getElementById('tooltip');
+  const sideTooltip = document.getElementById('sideTooltip');
 
   let dragging = false;
   let movedFar = false;
@@ -424,6 +428,62 @@
     const rect = canvas.getBoundingClientRect();
     R.zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
+
+
+  // ---------- side view hover ----------
+
+  function hideSideTooltip() {
+    sideTooltip.classList.add('hidden');
+  }
+
+  function showSideTooltip(b, x, y) {
+    sideTooltip.textContent = '';
+
+    const name = document.createElement('b');
+    name.textContent = b.name;
+    const line = document.createElement('div');
+    line.textContent = 'z ' + b.z.toFixed(3) + ' AU';
+
+    sideTooltip.appendChild(name);
+    sideTooltip.appendChild(line);
+    sideTooltip.classList.remove('hidden');
+
+    const host = sideCanvas.parentElement;
+    const hostRect = host.getBoundingClientRect();
+    let lx = x + 12;
+    let ly = y + 10;
+    const bw = 130;
+    const bh = 52;
+    if (lx + bw > hostRect.width) lx = x - bw - 8;
+    if (ly + bh > hostRect.height) ly = y - bh - 8;
+    if (lx < 4) lx = 4;
+    if (ly < 4) ly = 4;
+    sideTooltip.style.left = Math.round(lx) + 'px';
+    sideTooltip.style.top = Math.round(ly) + 'px';
+  }
+
+  sideCanvas.addEventListener('pointermove', function (e) {
+    const rect = sideCanvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const b = R.sideHitTest(state.bodies, x, y);
+    state.sideHoverId = b ? b.id : null;
+    sideCanvas.style.cursor = b ? 'pointer' : 'default';
+    if (b) showSideTooltip(b, x, y);
+    else hideSideTooltip();
+  });
+
+  sideCanvas.addEventListener('pointerleave', function () {
+    state.sideHoverId = null;
+    sideCanvas.style.cursor = 'default';
+    hideSideTooltip();
+  });
+
+  sideCanvas.addEventListener('click', function (e) {
+    const rect = sideCanvas.getBoundingClientRect();
+    const b = R.sideHitTest(state.bodies, e.clientX - rect.left, e.clientY - rect.top);
+    if (b) app.select(b.id);
+  });
 
   document.getElementById('btnFit').addEventListener('click', function () {
     app.fitView();

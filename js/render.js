@@ -542,6 +542,42 @@
       this.drawSide(bodies, opts);
     },
 
+    // Shared mapping for the side view, so drawing and hit-testing agree.
+    sideTransform: function (bodies) {
+      const com = P.comOf(bodies);
+      let maxZ = 0.02;
+      for (let i = 0; i < bodies.length; i++) {
+        const dz = Math.abs(bodies[i].z - com.z);
+        if (dz > maxZ) maxZ = dz;
+      }
+      const scale = this.cam.scale;
+      const exag = clamp((this.sh * 0.36) / (maxZ * scale), 1, 40);
+      this.exag = exag;
+      return { com: com, scale: scale, exag: exag, zScale: scale * exag, midY: this.sh / 2 };
+    },
+
+    sidePoint: function (b, tr) {
+      return {
+        x: (b.x - this.cam.cx) * tr.scale + this.w / 2,
+        y: tr.midY - (b.z - tr.com.z) * tr.zScale
+      };
+    },
+
+    sideHitTest: function (bodies, sx, sy) {
+      if (!bodies.length) return null;
+      const tr = this.sideTransform(bodies);
+      let best = null;
+      let bestD = Infinity;
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        if (b.particle) continue;
+        const p = this.sidePoint(b, tr);
+        const d = Math.hypot(p.x - sx, p.y - sy);
+        if (d < 11 && d < bestD) { best = b; bestD = d; }
+      }
+      return best;
+    },
+
     drawSide: function (bodies, opts) {
       const ctx = this.sctx;
       if (!ctx) return;
@@ -549,33 +585,28 @@
       ctx.clearRect(0, 0, this.sw, this.sh);
       if (!bodies.length) return;
 
-      const com = P.comOf(bodies);
-      let maxZ = 0.02;
-      for (let i = 0; i < bodies.length; i++) {
-        const dz = Math.abs(bodies[i].z - com.z);
-        if (dz > maxZ) maxZ = dz;
-      }
-
-      const scale = this.cam.scale;
-      const exag = clamp((this.sh * 0.36) / (maxZ * scale), 1, 40);
-      this.exag = exag;
-      const zScale = scale * exag;
-      const midY = this.sh / 2;
-
-      const sy0 = midY;
+      const tr = this.sideTransform(bodies);
+      const com = tr.com;
+      const midY = tr.midY;
 
       ctx.strokeStyle = 'rgba(110,150,210,0.2)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(0, sy0);
-      ctx.lineTo(this.sw, sy0);
+      ctx.moveTo(0, midY);
+      ctx.lineTo(this.sw, midY);
       ctx.stroke();
+
+      const focusId = (opts && opts.selectedId != null) ? opts.selectedId : this.followId;
+      const hoverId = (opts && opts.sideHoverId != null) ? opts.sideHoverId : null;
+      let focusBody = null;
+      let focusPoint = null;
 
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b.particle) continue;
-        const sx = (b.x - this.cam.cx) * scale + this.w / 2;
-        const sy = midY - (b.z - com.z) * zScale;
+        const p = this.sidePoint(b, tr);
+        const sx = p.x;
+        const sy = p.y;
         if (sx < -8 || sx > this.sw + 8) continue;
         if (b.ring && (!opts || opts.showRings !== false)) {
           const halfW = 4.5 * (b.ring.outer / P.meanRadiusKm(b));
@@ -590,6 +621,31 @@
         ctx.beginPath();
         ctx.arc(sx, sy, 2.6, 0, TAU);
         ctx.fill();
+        if (b.id === focusId || b.id === hoverId) {
+          ctx.strokeStyle = '#5ee1ff';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 6, 0, TAU);
+          ctx.stroke();
+        }
+        if (b.id === focusId) { focusBody = b; focusPoint = p; }
+      }
+
+      // Name of the selected or followed body only. Naming every body
+      // would overlap here, where many bodies share almost the same line.
+      if (focusBody && focusPoint) {
+        ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(focusBody.name).width;
+        let lx = clamp(focusPoint.x + 9, 4, Math.max(4, this.sw - tw - 8));
+        let ly = focusPoint.y - 11;
+        if (ly < 10) ly = focusPoint.y + 13;
+        ly = clamp(ly, 10, Math.max(10, this.sh - 8));
+        ctx.fillStyle = 'rgba(8, 13, 22, 0.85)';
+        ctx.fillRect(lx - 4, ly - 8, tw + 8, 16);
+        ctx.fillStyle = 'rgba(230,238,252,0.85)';
+        ctx.fillText(focusBody.name, lx, ly);
       }
     }
   };
