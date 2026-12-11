@@ -327,7 +327,8 @@
     // (Sun largest, then Jupiter and Saturn) while compressing
     // ratios no screen could show at true scale. Still not to
     // scale, as the footer says; collisions use the real shape.
-    // displayRadius then keeps discs apart on screen.
+    // screenLayout then keeps discs apart on screen by moving the
+    // drawn position of the smaller body, never by shrinking it.
     visualRadius: function (b) {
       const mean = P.meanRadiusKm(b);
       const zoom = Math.pow(Math.max(0.02, this.cam.scale / 90), 0.35);
@@ -335,31 +336,63 @@
       return clamp(0.042 * Math.sqrt(Math.max(mean, 0)) * zoom, 1.8, cap);
     },
 
-    // Drawn radius after the neighbor cap. With the nearest body on
-    // screen, 96% of the distance between them is split in
-    // proportion to the square root of the drawn radii. A pair that
-    // are each other's nearest body then never overlaps, and the
-    // smaller one still gets a visible share. In the wide fit view
-    // Mercury sits a few pixels from the Sun center; this keeps
-    // both discs clear there. At closer zoom the cap does not bind.
-    displayRadius: function (bodies, b) {
-      const vr = this.visualRadius(b);
-      const p = this.toScreen(b.x, b.y);
-      let nearest = Infinity;
-      let nearBody = null;
+    // Generic pushed-apart layout for the top view. Drawn sizes stay
+    // at visualRadius, so the Sun keeps a large drawn disc and no
+    // body ever shrinks to fit a neighbor. When two discs would
+    // overlap on screen, the smaller one moves outward along the
+    // center line until the discs clear by a small gap. Only the
+    // drawn position changes; physics keeps the real position. This
+    // is the same rule for every pair, at every zoom. screenPos is
+    // the single source for the top view: bodies, rings, glows, hit
+    // tests, trails and orbit guides all use it.
+    screenLayout: function (bodies) {
+      const items = [];
+      this._layoutKey = bodies;
       for (let i = 0; i < bodies.length; i++) {
-        const o = bodies[i];
-        if (o === b || o.particle) continue;
-        const q = this.toScreen(o.x, o.y);
-        const d = Math.hypot(p.x - q.x, p.y - q.y);
-        if (d < nearest) { nearest = d; nearBody = o; }
+        const b = bodies[i];
+        if (b.particle) continue;
+        const p = this.toScreen(b.x, b.y);
+        items.push({ body: b, x: p.x, y: p.y, r: this.visualRadius(b), dx: 0, dy: 0 });
       }
-      if (nearBody && isFinite(nearest)) {
-        const ov = this.visualRadius(nearBody);
-        const share = Math.sqrt(vr) / (Math.sqrt(vr) + Math.sqrt(Math.max(ov, 0.0001)));
-        return Math.min(vr, nearest * 0.96 * share);
+      items.sort(function (a, c) { return c.r - a.r; });
+      const placed = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        let guard = 0;
+        let moved = true;
+        while (moved && guard < 64) {
+          guard++;
+          moved = false;
+          for (let j = 0; j < placed.length; j++) {
+            const o = placed[j];
+            let ux = it.x - o.x;
+            let uy = it.y - o.y;
+            let d = Math.hypot(ux, uy);
+            const need = it.r + o.r + 2;
+            if (d >= need) continue;
+            if (d < 1e-9) { ux = 1; uy = 0; d = 1; }
+            const push = need - d;
+            it.x += (ux / d) * push;
+            it.y += (uy / d) * push;
+            moved = true;
+          }
+        }
+        it.dx = it.x - this.toScreen(it.body.x, it.body.y).x;
+        it.dy = it.y - this.toScreen(it.body.x, it.body.y).y;
+        placed.push(it);
       }
-      return vr;
+      this._layout = {};
+      for (let i = 0; i < placed.length; i++) {
+        this._layout[placed[i].body.id] = placed[i];
+      }
+      return this._layout;
+    },
+
+    screenPos: function (bodies, b) {
+      if (!bodies || this._layoutKey !== bodies) this.screenLayout(bodies || []);
+      const it = this._layout && this._layout[b.id];
+      if (it) return { x: it.x, y: it.y };
+      return this.toScreen(b.x, b.y);
     },
 
     // Silhouette of the ellipsoid in the top-down view.
@@ -389,7 +422,7 @@
       const mean = P.meanRadiusKm(b);
       if (!ring || !(ring.outer > 0) || !(ring.inner > 0)) return;
 
-      const vr = bodies ? this.displayRadius(bodies, b) : this.visualRadius(b);
+      const vr = this.visualRadius(b);
       const rx = (ring.outer / mean) * vr;
       const ri = (ring.inner / mean) * vr;
       const flat = Math.abs(Math.cos(((ring.tilt || 0) * Math.PI) / 180));
@@ -417,9 +450,9 @@
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b.particle) continue;
-        const p = this.toScreen(b.x, b.y);
+        const p = this.screenPos(bodies, b);
         const ell = this.projectedAxes(b);
-        const k = this.displayRadius(bodies, b) / P.meanRadiusKm(b);
+        const k = this.visualRadius(b) / P.meanRadiusKm(b);
         const reach = Math.max(11, Math.max(ell.r1, ell.r2) * k + 6);
         const d = Math.hypot(p.x - sx, p.y - sy);
         if (d < reach && d < bestD) {
@@ -439,6 +472,7 @@
 
       this.lastBodies = bodies;
       this.centerOn(bodies, false);
+      this.screenLayout(bodies);
       const scale = this.cam.scale;
 
       // grade
@@ -506,9 +540,9 @@
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b.particle) continue;
-        const p = this.toScreen(b.x, b.y);
+        const p = this.screenPos(bodies, b);
         const ell = this.projectedAxes(b);
-        const k = this.displayRadius(bodies, b) / P.meanRadiusKm(b);
+        const k = this.visualRadius(b) / P.meanRadiusKm(b);
         const rx = clamp(ell.r1 * k, 0.7, 120);
         const ry = clamp(ell.r2 * k, 0.7, 120);
         const reach = Math.max(rx, ry);
@@ -550,9 +584,9 @@
       for (let i = 0; i < bodies.length; i++) {
         const gb = bodies[i];
         if (gb.particle) continue;
-        const gp = this.toScreen(gb.x, gb.y);
+        const gp = this.screenPos(bodies, gb);
         const gell = this.projectedAxes(gb);
-        const gk = this.displayRadius(bodies, gb) / P.meanRadiusKm(gb);
+        const gk = this.visualRadius(gb) / P.meanRadiusKm(gb);
         const greach = clamp(Math.max(gell.r1, gell.r2) * gk, 1.0, 120);
         if (gp.x < -80 || gp.x > this.w + 80 || gp.y < -80 || gp.y > this.h + 80) continue;
         const glow = ctx.createRadialGradient(gp.x, gp.y, greach * 0.3, gp.x, gp.y, greach * 1.5);
@@ -598,12 +632,17 @@
       const scale = this.cam.scale;
       const exag = clamp((this.sh * 0.36) / (maxZ * scale), 1, 40);
       this.exag = exag;
-      return { com: com, scale: scale, exag: exag, zScale: scale * exag, midY: this.sh / 2 };
+      const dx = {};
+      if (this._layout) {
+        for (const id in this._layout) dx[id] = this._layout[id].dx || 0;
+      }
+      return { com: com, scale: scale, exag: exag, zScale: scale * exag, midY: this.sh / 2, dx: dx };
     },
 
-    sidePoint: function (b, tr) {
+    sidePoint: function (b, tr, bodies) {
+      const off = tr.dx && tr.dx[b.id] ? tr.dx[b.id] : 0;
       return {
-        x: (b.x - this.cam.cx) * tr.scale + this.w / 2,
+        x: (b.x - this.cam.cx) * tr.scale + this.w / 2 + off,
         y: tr.midY - (b.z - tr.com.z) * tr.zScale
       };
     },
@@ -616,7 +655,7 @@
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b.particle) continue;
-        const p = this.sidePoint(b, tr);
+        const p = this.sidePoint(b, tr, bodies);
         const d = Math.hypot(p.x - sx, p.y - sy);
         if (d < 16 && d < bestD) { best = b; bestD = d; }
       }
