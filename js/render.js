@@ -573,7 +573,7 @@
         if (b.particle) continue;
         const p = this.sidePoint(b, tr);
         const d = Math.hypot(p.x - sx, p.y - sy);
-        if (d < 11 && d < bestD) { best = b; bestD = d; }
+        if (d < 16 && d < bestD) { best = b; bestD = d; }
       }
       return best;
     },
@@ -596,10 +596,12 @@
       ctx.lineTo(this.sw, midY);
       ctx.stroke();
 
-      const focusId = (opts && opts.selectedId != null) ? opts.selectedId : this.followId;
       const hoverId = (opts && opts.sideHoverId != null) ? opts.sideHoverId : null;
-      let focusBody = null;
-      let focusPoint = null;
+      const labelIds = [];
+      if (opts && opts.selectedId != null) labelIds.push(opts.selectedId);
+      if (this.followId !== null && labelIds.indexOf(this.followId) === -1) labelIds.push(this.followId);
+      if (hoverId !== null && labelIds.indexOf(hoverId) === -1) labelIds.push(hoverId);
+      const labels = [];
 
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
@@ -621,31 +623,37 @@
         ctx.beginPath();
         ctx.arc(sx, sy, 2.6, 0, TAU);
         ctx.fill();
-        if (b.id === focusId || b.id === hoverId) {
+        if (labelIds.indexOf(b.id) !== -1) {
           ctx.strokeStyle = '#5ee1ff';
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.arc(sx, sy, 6, 0, TAU);
           ctx.stroke();
         }
-        if (b.id === focusId) { focusBody = b; focusPoint = p; }
+        if (labelIds.indexOf(b.id) !== -1) labels.push({ body: b, point: p });
       }
 
-      // Name of the selected or followed body only. Naming every body
-      // would overlap here, where many bodies share almost the same line.
-      if (focusBody && focusPoint) {
-        ctx.font = '11px "Segoe UI", system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        const tw = ctx.measureText(focusBody.name).width;
-        let lx = clamp(focusPoint.x + 9, 4, Math.max(4, this.sw - tw - 8));
-        let ly = focusPoint.y - 11;
-        if (ly < 10) ly = focusPoint.y + 13;
-        ly = clamp(ly, 10, Math.max(10, this.sh - 8));
-        ctx.fillStyle = 'rgba(8, 13, 22, 0.85)';
-        ctx.fillRect(lx - 4, ly - 8, tw + 8, 16);
-        ctx.fillStyle = 'rgba(230,238,252,0.85)';
-        ctx.fillText(focusBody.name, lx, ly);
+      // Names of the selected, followed and hovered bodies only. Naming
+      // every body would overlap here, where many bodies share almost
+      // the same line. Drawn on the canvas, so they cannot be hidden by
+      // the small tooltip box.
+      ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (let li = 0; li < labels.length; li++) {
+        const item = labels[li];
+        const tw = ctx.measureText(item.body.name).width;
+        let lx = clamp(item.point.x + 9, 4, Math.max(4, this.sw - tw - 8));
+        let ly = item.point.y - 12;
+        if (ly < 12) ly = item.point.y + 14;
+        ly = clamp(ly, 12, Math.max(12, this.sh - 10));
+        ctx.fillStyle = 'rgba(8, 13, 22, 0.88)';
+        ctx.fillRect(lx - 4, ly - 9, tw + 8, 18);
+        ctx.strokeStyle = 'rgba(94,225,255,0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(lx - 4, ly - 9, tw + 8, 18);
+        ctx.fillStyle = 'rgba(230,238,252,0.95)';
+        ctx.fillText(item.body.name, lx, ly);
       }
     }
   };
