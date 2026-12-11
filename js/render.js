@@ -332,8 +332,8 @@
     visualRadius: function (b) {
       const mean = P.meanRadiusKm(b);
       const zoom = Math.pow(Math.max(0.02, this.cam.scale / 90), 0.15);
-      const cap = clamp(18 + 14 * zoom, 24, 80);
-      return clamp(0.037 * Math.sqrt(Math.max(mean, 0)) * zoom, 1.8, cap);
+      const cap = clamp(26 + 18 * zoom, 34, 110);
+      return clamp(0.055 * Math.sqrt(Math.max(mean, 0)) * zoom, 2.2, cap);
     },
 
     // Silhouette of the ellipsoid in the top-down view.
@@ -483,8 +483,8 @@
         const p = this.toScreen(b.x, b.y);
         const ell = this.projectedAxes(b);
         const k = this.visualRadius(b) / P.meanRadiusKm(b);
-        const rx = clamp(ell.r1 * k, 1.2, 90);
-        const ry = clamp(ell.r2 * k, 1.2, 90);
+        const rx = clamp(ell.r1 * k, 1.5, 120);
+        const ry = clamp(ell.r2 * k, 1.5, 120);
         const reach = Math.max(rx, ry);
         if (p.x < -80 || p.x > this.w + 80 || p.y < -80 || p.y > this.h + 80) continue;
 
