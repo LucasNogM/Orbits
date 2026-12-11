@@ -490,6 +490,7 @@
         return;
       }
       app.select(id);
+      app.focusSelected();
     });
 
     $('edComp').addEventListener('change', function () {
