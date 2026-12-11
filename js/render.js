@@ -118,6 +118,36 @@
       };
     },
 
+    // Area of the main canvas not covered by the side view overlay.
+    // The side view sits at the bottom left, so its width is reserved
+    // for the whole height: nothing fitted can hide behind it.
+    usableArea: function () {
+      const area = { left: 0, top: 0, right: this.w, bottom: this.h };
+      if (this.canvas && this.side && this.side.parentElement) {
+        const vr = this.canvas.getBoundingClientRect();
+        const sr = this.side.parentElement.getBoundingClientRect();
+        if (vr.width > 0 && sr.width > 0 && sr.height > 0) {
+          const sLeft = sr.left - vr.left;
+          const sRight = sr.right - vr.left;
+          const sTop = sr.top - vr.top;
+          const sBottom = sr.bottom - vr.top;
+          // Only an overlay on the left edge reserves a strip.
+          if (sLeft < this.w * 0.5 && sRight > 0 && sRight < this.w) {
+            area.left = Math.min(sRight + 12, this.w * 0.6);
+          }
+          // Only an overlay on the bottom edge, in the free area, reserves a strip.
+          if (sBottom > this.h * 0.5 && sTop > 0 && sTop < this.h && sLeft >= area.left) {
+            area.bottom = sTop - 12;
+          }
+        }
+      }
+      area.cx = (area.left + area.right) / 2;
+      area.cy = (area.top + area.bottom) / 2;
+      area.width = Math.max(1, area.right - area.left);
+      area.height = Math.max(1, area.bottom - area.top);
+      return area;
+    },
+
     fit: function (bodies) {
       const com = P.comOf(bodies);
       let maxR = 0.3;
@@ -126,11 +156,14 @@
         const r = Math.hypot(b.x - com.x, b.y - com.y);
         if (r > maxR) maxR = r;
       }
-      this.cam.scale = clamp((Math.min(this.w, this.h) * 0.42) / maxR, 0.15, 200000);
-      this.cam.cx = com.x;
-      this.cam.cy = com.y;
-      this.offset.x = 0;
-      this.offset.y = 0;
+      const area = this.usableArea();
+      this.cam.scale = clamp((Math.min(area.width, area.height) * 0.42) / maxR, 0.15, 200000);
+      // Put the center of mass at the center of the free area, not of the
+      // canvas. The offset keeps it there: centerOn() follows it each frame.
+      this.offset.x = (this.w / 2 - area.cx) / this.cam.scale;
+      this.offset.y = (this.h / 2 - area.cy) / this.cam.scale;
+      this.cam.cx = com.x + this.offset.x;
+      this.cam.cy = com.y + this.offset.y;
       this.followId = null;
       this.followOffset.x = 0;
       this.followOffset.y = 0;
