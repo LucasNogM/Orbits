@@ -118,36 +118,24 @@
       };
     },
 
-    // Area of the main canvas not covered by the side view overlay.
-    // The side view sits at the bottom left, so its width is reserved
-    // for the whole height: nothing fitted can hide behind it.
-    usableArea: function () {
-      const area = { left: 0, top: 0, right: this.w, bottom: this.h };
-      if (this.canvas && this.side && this.side.parentElement) {
-        const vr = this.canvas.getBoundingClientRect();
-        const sr = this.side.parentElement.getBoundingClientRect();
-        if (vr.width > 0 && sr.width > 0 && sr.height > 0) {
-          const sLeft = sr.left - vr.left;
-          const sRight = sr.right - vr.left;
-          const sTop = sr.top - vr.top;
-          const sBottom = sr.bottom - vr.top;
-          // Only an overlay on the left edge reserves a strip.
-          if (sLeft < this.w * 0.5 && sRight > 0 && sRight < this.w) {
-            area.left = Math.min(sRight + 12, this.w * 0.6);
-          }
-          // Only an overlay on the bottom edge, in the free area, reserves a strip.
-          if (sBottom > this.h * 0.5 && sTop > 0 && sTop < this.h && sLeft >= area.left) {
-            area.bottom = sTop - 12;
-          }
-        }
-      }
-      area.cx = (area.left + area.right) / 2;
-      area.cy = (area.top + area.bottom) / 2;
-      area.width = Math.max(1, area.right - area.left);
-      area.height = Math.max(1, area.bottom - area.top);
-      return area;
+    // Rectangle of the side view overlay, in main canvas pixels, or null.
+    sideRect: function () {
+      if (!this.canvas || !this.side || !this.side.parentElement) return null;
+      const vr = this.canvas.getBoundingClientRect();
+      const sr = this.side.parentElement.getBoundingClientRect();
+      if (!(vr.width > 0) || !(sr.width > 0) || !(sr.height > 0)) return null;
+      return {
+        left: sr.left - vr.left,
+        top: sr.top - vr.top,
+        right: sr.right - vr.left,
+        bottom: sr.bottom - vr.top
+      };
     },
 
+    // Fit the circle of the orbits (radius maxR around the center of mass)
+    // into the largest free rectangle: the strip above the side view, or
+    // the strip to its right. The whole circle stays clear of the side
+    // view, so no body can hide behind it as it moves around its orbit.
     fit: function (bodies) {
       const com = P.comOf(bodies);
       let maxR = 0.3;
@@ -156,12 +144,32 @@
         const r = Math.hypot(b.x - com.x, b.y - com.y);
         if (r > maxR) maxR = r;
       }
-      const area = this.usableArea();
-      this.cam.scale = clamp((Math.min(area.width, area.height) * 0.42) / maxR, 0.15, 200000);
-      // Put the center of mass at the center of the free area, not of the
-      // canvas. The offset keeps it there: centerOn() follows it each frame.
-      this.offset.x = (this.w / 2 - area.cx) / this.cam.scale;
-      this.offset.y = (this.h / 2 - area.cy) / this.cam.scale;
+      const margin = 28;
+      const side = this.sideRect();
+      const rects = [];
+      if (side && side.bottom > this.h * 0.5) {
+        rects.push({ left: margin, top: margin, right: this.w - margin, bottom: side.top - margin });
+      }
+      if (side && side.left < this.w * 0.5) {
+        rects.push({ left: side.right + margin, top: margin, right: this.w - margin, bottom: this.h - margin });
+      }
+      if (!rects.length) {
+        rects.push({ left: margin, top: margin, right: this.w - margin, bottom: this.h - margin });
+      }
+      let rect = rects[0];
+      let bestSize = -1;
+      rects.forEach(function (r) {
+        const size = Math.min(r.right - r.left, r.bottom - r.top);
+        if (size > bestSize && size > 0) { bestSize = size; rect = r; }
+      });
+      const radiusPx = (bestSize / 2) * 0.88;
+      this.cam.scale = clamp(radiusPx / maxR, 0.15, 200000);
+      const tx = (rect.left + rect.right) / 2;
+      const ty = (rect.top + rect.bottom) / 2;
+      // Put the center of mass at the center of the free rectangle, not of
+      // the canvas. The offset keeps it there: centerOn() follows it each frame.
+      this.offset.x = (this.w / 2 - tx) / this.cam.scale;
+      this.offset.y = (this.h / 2 - ty) / this.cam.scale;
       this.cam.cx = com.x + this.offset.x;
       this.cam.cy = com.y + this.offset.y;
       this.followId = null;
