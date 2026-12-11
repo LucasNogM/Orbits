@@ -322,12 +322,18 @@
       this.cam.cy += dy;
     },
 
-    // Drawn size keeps the real radius ratios, with a floor and a cap that lifts on zoom.
+    // Drawn size follows the square root of the real radius. With a
+    // plain linear size and a low cap, the Sun and the gas giants all
+    // hit the cap and drew the same size. The square root keeps the
+    // real order (Sun largest by far, then Jupiter and Saturn) while
+    // compressing ratios no screen could show at true scale: the real
+    // Sun is 109 Earth radii, drawn here at about 10. Still not to
+    // scale, as the footer says; collisions use the real shape.
     visualRadius: function (b) {
       const mean = P.meanRadiusKm(b);
       const zoom = Math.pow(Math.max(0.02, this.cam.scale / 90), 0.15);
-      const cap = clamp(5 + 6 * zoom, 9, 34);
-      return clamp(mean * 0.0012 * zoom, 1.2, cap);
+      const cap = clamp(18 + 14 * zoom, 24, 80);
+      return clamp(0.037 * Math.sqrt(Math.max(mean, 0)) * zoom, 1.8, cap);
     },
 
     // Silhouette of the ellipsoid in the top-down view.
@@ -477,8 +483,8 @@
         const p = this.toScreen(b.x, b.y);
         const ell = this.projectedAxes(b);
         const k = this.visualRadius(b) / P.meanRadiusKm(b);
-        const rx = clamp(ell.r1 * k, 1.2, 40);
-        const ry = clamp(ell.r2 * k, 1.2, 40);
+        const rx = clamp(ell.r1 * k, 1.2, 90);
+        const ry = clamp(ell.r2 * k, 1.2, 90);
         const reach = Math.max(rx, ry);
         if (p.x < -80 || p.x > this.w + 80 || p.y < -80 || p.y > this.h + 80) continue;
 
