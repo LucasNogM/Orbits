@@ -118,6 +118,24 @@
       };
     },
 
+    // Rectangle of the side view overlay, in main canvas pixels, or null.
+    sideRect: function () {
+      if (!this.canvas || !this.side || !this.side.parentElement) return null;
+      const vr = this.canvas.getBoundingClientRect();
+      const sr = this.side.parentElement.getBoundingClientRect();
+      if (!(vr.width > 0) || !(sr.width > 0) || !(sr.height > 0)) return null;
+      return {
+        left: sr.left - vr.left,
+        top: sr.top - vr.top,
+        right: sr.right - vr.left,
+        bottom: sr.bottom - vr.top
+      };
+    },
+
+    // Fit the circle of the orbits (radius maxR around the center of mass)
+    // into the largest free rectangle: the strip above the side view, or
+    // the strip to its right. The whole circle stays clear of the side
+    // view, so no body can hide behind it as it moves around its orbit.
     fit: function (bodies) {
       const com = P.comOf(bodies);
       let maxR = 0.3;
@@ -126,11 +144,34 @@
         const r = Math.hypot(b.x - com.x, b.y - com.y);
         if (r > maxR) maxR = r;
       }
-      this.cam.scale = clamp((Math.min(this.w, this.h) * 0.42) / maxR, 0.15, 200000);
-      this.cam.cx = com.x;
-      this.cam.cy = com.y;
-      this.offset.x = 0;
-      this.offset.y = 0;
+      const margin = 28;
+      const side = this.sideRect();
+      const rects = [];
+      if (side && side.bottom > this.h * 0.5) {
+        rects.push({ left: margin, top: margin, right: this.w - margin, bottom: side.top - margin });
+      }
+      if (side && side.left < this.w * 0.5) {
+        rects.push({ left: side.right + margin, top: margin, right: this.w - margin, bottom: this.h - margin });
+      }
+      if (!rects.length) {
+        rects.push({ left: margin, top: margin, right: this.w - margin, bottom: this.h - margin });
+      }
+      let rect = rects[0];
+      let bestSize = -1;
+      rects.forEach(function (r) {
+        const size = Math.min(r.right - r.left, r.bottom - r.top);
+        if (size > bestSize && size > 0) { bestSize = size; rect = r; }
+      });
+      const radiusPx = (bestSize / 2) * 0.88;
+      this.cam.scale = clamp(radiusPx / maxR, 0.15, 200000);
+      const tx = (rect.left + rect.right) / 2;
+      const ty = (rect.top + rect.bottom) / 2;
+      // Put the center of mass at the center of the free rectangle, not of
+      // the canvas. The offset keeps it there: centerOn() follows it each frame.
+      this.offset.x = (this.w / 2 - tx) / this.cam.scale;
+      this.offset.y = (this.h / 2 - ty) / this.cam.scale;
+      this.cam.cx = com.x + this.offset.x;
+      this.cam.cy = com.y + this.offset.y;
       this.followId = null;
       this.followOffset.x = 0;
       this.followOffset.y = 0;
@@ -536,9 +577,6 @@
       this.drawSide(bodies, opts);
     },
 
-    // The side view is a strip below the main canvas, with the same width
-    // and the same x-axis scale. A body has the same horizontal position
-    // in both views, so the two align vertically.
     drawSide: function (bodies, opts) {
       const ctx = this.sctx;
       if (!ctx) return;
@@ -559,19 +597,19 @@
       const zScale = scale * exag;
       const midY = this.sh / 2;
 
+      const sy0 = midY;
+
       ctx.strokeStyle = 'rgba(110,150,210,0.2)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(0, midY);
-      ctx.lineTo(this.sw, midY);
+      ctx.moveTo(0, sy0);
+      ctx.lineTo(this.sw, sy0);
       ctx.stroke();
 
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b.particle) continue;
-        // Same x mapping as the main canvas: horizontal positions align
-        // exactly, whatever the camera and the zoom are.
-        const sx = (b.x - this.cam.cx) * scale + this.w / 2;
+        const sx = (b.x - this.cam.cx) * scale + this.sw / 2;
         const sy = midY - (b.z - com.z) * zScale;
         if (sx < -8 || sx > this.sw + 8) continue;
         if (b.ring && (!opts || opts.showRings !== false)) {
