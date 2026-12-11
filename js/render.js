@@ -118,24 +118,9 @@
       };
     },
 
-    // Rectangle of the side view overlay, in main canvas pixels, or null.
-    sideRect: function () {
-      if (!this.canvas || !this.side || !this.side.parentElement) return null;
-      const vr = this.canvas.getBoundingClientRect();
-      const sr = this.side.parentElement.getBoundingClientRect();
-      if (!(vr.width > 0) || !(sr.width > 0) || !(sr.height > 0)) return null;
-      return {
-        left: sr.left - vr.left,
-        top: sr.top - vr.top,
-        right: sr.right - vr.left,
-        bottom: sr.bottom - vr.top
-      };
-    },
-
     // Fit the circle of the orbits (radius maxR around the center of mass)
-    // into the largest free rectangle: the strip above the side view, or
-    // the strip to its right. The whole circle stays clear of the side
-    // view, so no body can hide behind it as it moves around its orbit.
+    // into the main canvas only. The side view is a separate section below
+    // the stage, so it never overlaps the canvas and needs no allowance.
     fit: function (bodies) {
       const com = P.comOf(bodies);
       let maxR = 0.3;
@@ -145,40 +130,20 @@
         if (r > maxR) maxR = r;
       }
       const margin = 28;
-      const side = this.sideRect();
-      const rects = [];
-      if (side && side.bottom > this.h * 0.5) {
-        rects.push({ left: margin, top: margin, right: this.w - margin, bottom: side.top - margin });
-      }
-      if (side && side.left < this.w * 0.5) {
-        rects.push({ left: side.right + margin, top: margin, right: this.w - margin, bottom: this.h - margin });
-      }
-      if (!rects.length) {
-        rects.push({ left: margin, top: margin, right: this.w - margin, bottom: this.h - margin });
-      }
-      let rect = rects[0];
-      let bestSize = -1;
-      rects.forEach(function (r) {
-        const size = Math.min(r.right - r.left, r.bottom - r.top);
-        if (size > bestSize && size > 0) { bestSize = size; rect = r; }
-      });
-      const radiusPx = (bestSize / 2) * 0.88;
+      const radiusPx = ((Math.min(this.w, this.h) - margin * 2) / 2) * 0.88;
       this.cam.scale = clamp(radiusPx / maxR, 0.15, 200000);
-      const tx = (rect.left + rect.right) / 2;
-      const ty = (rect.top + rect.bottom) / 2;
-      // Put the center of mass at the center of the free rectangle, not of
-      // the canvas. The offset keeps it there: centerOn() follows it each frame.
-      this.offset.x = (this.w / 2 - tx) / this.cam.scale;
-      this.offset.y = (this.h / 2 - ty) / this.cam.scale;
-      this.cam.cx = com.x + this.offset.x;
-      this.cam.cy = com.y + this.offset.y;
+      this.offset.x = 0;
+      this.offset.y = 0;
+      this.cam.cx = com.x;
+      this.cam.cy = com.y;
       this.followId = null;
       this.followOffset.x = 0;
       this.followOffset.y = 0;
       this.userZoomed = false;
     },
 
-    centerOn: function (bodies, snap) {
+    centerOn:
+ function (bodies, snap) {
       // While following, the camera sticks to the body itself, with no lag:
       // a lagging camera would smear the small orbit of a moon.
       if (this.followId !== null) {
@@ -609,7 +574,7 @@
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b.particle) continue;
-        const sx = (b.x - this.cam.cx) * scale + this.sw / 2;
+        const sx = (b.x - this.cam.cx) * scale + this.w / 2;
         const sy = midY - (b.z - com.z) * zScale;
         if (sx < -8 || sx > this.sw + 8) continue;
         if (b.ring && (!opts || opts.showRings !== false)) {

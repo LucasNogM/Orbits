@@ -27,7 +27,28 @@ body {
 .app {
   display: grid;
   grid-template-columns: 336px minmax(0, 1fr) 312px;
+  grid-template-rows: minmax(0, 1fr) 150px;
   height: 100vh;
+}
+
+.panel.left {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+
+.stage {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.side-view {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.panel.right {
+  grid-column: 3;
+  grid-row: 1 / 3;
 }
 
 /* ---------- painéis ---------- */
@@ -330,21 +351,18 @@ output {
 .pill.single, .pill.empty { color: var(--muted); }
 
 .side-view {
-  position: absolute;
-  bottom: 16px;
-  left: 16px;
   display: flex;
   flex-direction: column;
-  width: 340px;
-  height: 138px;
-  padding: 8px 10px 6px;
-  background: rgba(8, 13, 22, 0.82);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  backdrop-filter: blur(6px);
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  padding: 8px 0 6px;
+  background: rgba(8, 13, 22, 0.96);
+  border-top: 1px solid var(--border);
 }
 
 .side-view header {
+  padding: 0 10px;
   display: flex;
   justify-content: space-between;
   font-size: 10px;
@@ -430,7 +448,6 @@ output {
 
 @media (max-width: 1200px) {
   .app { grid-template-columns: 300px minmax(0, 1fr) 268px; }
-  .side-view { width: 260px; }
 }
 
 @media (max-width: 980px) {
