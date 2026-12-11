@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbits — gravity simulator</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="panel left">
+    <header class="brand">
+      <h1>Orbits</h1>
+      <p>Gravity simulator</p>
+    </header>
+
+    <section class="block">
+      <h2>Controls</h2>
+      <div class="row buttons">
+        <button id="btnPlay" class="btn primary">Pause</button>
+        <button id="btnStep" class="btn">Step</button>
+        <button id="btnReset" class="btn">Reset</button>
+        <button id="btnClear" class="btn">Clear</button>
+      </div>
+      <label class="field">
+        <span>Time speed</span>
+        <div class="slider-row">
+          <input id="speed" type="range" min="0" max="100" value="45">
+          <output id="speedOut">6.3 days/s</output>
+        </div>
+      </label>
+      <label class="check"><input id="trails" type="checkbox" checked> Show trails</label>
+      <label class="check"><input id="belts" type="checkbox" checked> Show belts</label>
+      <label class="check"><input id="rings" type="checkbox" checked> Show rings</label>
+    </section>
+
+    <section class="block">
+      <h2>Presets</h2>
+      <select id="presets" class="preset-select" aria-label="Presets"></select>
+    </section>
+
+    <section class="block">
+      <h2>Add body</h2>
+      <form id="addForm" class="form" autocomplete="off">
+        <div class="row">
+          <label class="field"><span>Type</span>
+            <select id="type">
+              <option value="star">Star</option>
+              <option value="planet" selected>Planet</option>
+              <option value="moon">Moon</option>
+              <option value="comet">Comet</option>
+              <option value="asteroid">Asteroid</option>
+              <option value="blackhole">Black hole</option>
+              <option value="custom">Custom</option>
+            </select>
+          </label>
+          <label class="field grow"><span>Name</span><input id="name" type="text" value="New planet"></label>
+        </div>
+
+        <label class="field"><span>Composition</span>
+          <select id="composicao"></select>
+        </label>
+        <p class="density"><span id="densityNote">—</span></p>
+
+        <div class="row">
+          <label class="field grow"><span>Mass</span><input id="mass" type="number" step="any" value="1"></label>
+          <label class="field"><span>Unit</span>
+            <select id="massUnit">
+              <option value="sun">Solar mass (M☉)</option>
+              <option value="earth" selected>Earth mass (M⊕)</option>
+              <option value="jup">Jupiter mass (M♃)</option>
+              <option value="kg">Kilograms (kg)</option>
+            </select>
+          </label>
+        </div>
+
+        <p class="sub">Semi-axes (km)</p>
+        <div class="row tri">
+          <label class="field"><span>a</span><input id="ax" type="number" step="any" value="6371"></label>
+          <label class="field"><span>b</span><input id="bx" type="number" step="any" value="6371"></label>
+          <label class="field"><span>c</span><input id="cx" type="number" step="any" value="6371"></label>
+        </div>
+        <button id="btnSphere" class="btn small wide" type="button">Make sphere</button>
+        <div class="row">
+          <label class="field grow"><span>Spin period (h, 0 = none)</span><input id="spin" type="number" step="any" value="0"></label>
+          <label class="field color-field"><span>Color</span><input id="color" type="color" value="#3d7fc4"></label>
+        </div>
+
+        <div class="row buttons">
+          <button id="btnRadiusFromMass" class="btn small" type="button">Radius from mass</button>
+          <button id="btnMassFromRadius" class="btn small" type="button">Mass from radius</button>
+        </div>
+
+        <p class="sub">Initial position (AU)</p>
+        <div class="row tri">
+          <label class="field"><span>x</span><input id="px" type="number" step="any" value="1"></label>
+          <label class="field"><span>y</span><input id="py" type="number" step="any" value="0"></label>
+          <label class="field"><span>z</span><input id="pz" type="number" step="any" value="0"></label>
+        </div>
+
+        <p class="sub">Initial velocity (km/s)</p>
+        <div class="row tri">
+          <label class="field"><span>vx</span><input id="vx" type="number" step="any" value="0"></label>
+          <label class="field"><span>vy</span><input id="vy" type="number" step="any" value="29.78"></label>
+          <label class="field"><span>vz</span><input id="vz" type="number" step="any" value="0"></label>
+        </div>
+
+        <label class="field"><span>Circular orbit around</span>
+          <select id="centerBody"></select>
+        </label>
+        <button id="btnCircular" class="btn wide" type="button">Calculate circular velocity</button>
+
+        <button class="btn primary wide" type="submit">Add body</button>
+      </form>
+    </section>
+
+    <section class="block">
+      <h2>Bodies</h2>
+      <ul id="bodyList" class="body-list"></ul>
+    </section>
+  </aside>
+
+  <main class="stage" id="stage">
+    <canvas id="view"></canvas>
+
+    <div class="stage-top">
+      <div id="statusPill" class="pill bound">Bound system</div>
+      <div class="stage-actions">
+        <button id="btnFit" class="btn small">Fit view</button>
+        <button id="btnCenter" class="btn small">Center</button>
+        <button id="btnFocus" class="btn small">Focus</button>
+      </div>
+    </div>
+
+    <div class="side-view">
+      <header>Side view (x × z) <span id="zExag"></span></header>
+      <canvas id="side"></canvas>
+    </div>
+
+    <div class="hud">
+      <span id="clock">0 years</span>
+      <span id="zoomOut">—</span>
+      <span id="perf">—</span>
+      <span class="hint">Drag to pan · scroll to zoom · click to select</span>
+    </div>
+
+    <div id="tooltip" class="tooltip hidden"></div>
+  </main>
+
+  <aside class="panel right">
+    <section class="block">
+      <h2>State</h2>
+      <div class="stats">
+        <div><span>Bodies</span><b id="statCount">0</b></div>
+        <div><span>Time</span><b id="statTime">0</b></div>
+        <div><span>Total energy</span><b id="statEnergy">—</b></div>
+        <div><span>Status</span><b id="statStatus">—</b></div>
+      </div>
+      <ul id="log" class="log"></ul>
+    </section>
+
+    <section class="block">
+      <h2>Selected body</h2>
+      <div class="editor">
+        <p class="muted" id="editorEmpty">Click a body in space or in the list.</p>
+        <div id="editorFields" class="hidden">
+          <label class="field"><span>Name</span><input id="edName" type="text"></label>
+          <label class="field"><span>Composition</span><select id="edComp"></select></label>
+          <p class="density"><span id="edDensityNote">—</span></p>
+          <div class="row">
+            <label class="field grow"><span>Mass</span><input id="edMass" type="number" step="any"></label>
+            <label class="field"><span>Unit</span>
+              <select id="edUnit">
+                <option value="sun">Solar mass (M☉)</option>
+                <option value="earth">Earth mass (M⊕)</option>
+                <option value="jup">Jupiter mass (M♃)</option>
+                <option value="kg">Kilograms (kg)</option>
+              </select>
+            </label>
+          </div>
+          <p class="sub">Semi-axes (km)</p>
+          <div class="row tri">
+            <label class="field"><span>a</span><input id="edA" type="number" step="any"></label>
+            <label class="field"><span>b</span><input id="edB" type="number" step="any"></label>
+            <label class="field"><span>c</span><input id="edC" type="number" step="any"></label>
+          </div>
+          <button id="btnEdSphere" class="btn small wide" type="button">Make sphere</button>
+          <div class="row">
+            <label class="field grow"><span>Spin period (h, 0 = none)</span><input id="edSpin" type="number" step="any"></label>
+            <label class="field color-field"><span>Color</span><input id="edColor" type="color"></label>
+          </div>
+          <div class="row buttons">
+            <button id="btnEdRadius" class="btn small" type="button">Radius from mass</button>
+            <button id="btnEdMass" class="btn small" type="button">Mass from radius</button>
+          </div>
+          <p class="sub">Position (AU)</p>
+          <div class="row tri">
+            <label class="field"><span>x</span><input id="edX" type="number" step="any"></label>
+            <label class="field"><span>y</span><input id="edY" type="number" step="any"></label>
+            <label class="field"><span>z</span><input id="edZ" type="number" step="any"></label>
+          </div>
+          <p class="sub">Velocity (km/s)</p>
+          <div class="row tri">
+            <label class="field"><span>vx</span><input id="edVx" type="number" step="any"></label>
+            <label class="field"><span>vy</span><input id="edVy" type="number" step="any"></label>
+            <label class="field"><span>vz</span><input id="edVz" type="number" step="any"></label>
+          </div>
+          <button id="edDelete" class="btn danger wide" type="button">Remove body</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>System</h2>
+      <div class="row buttons">
+        <button id="btnExport" class="btn">Export JSON</button>
+        <button id="btnImport" class="btn">Import JSON</button>
+      </div>
+      <input id="fileInput" type="file" accept=".json,application/json" class="hidden">
+      <p class="note">Drawn size is not to scale. Collisions use the real shape.</p>
+    </section>
+  </aside>
+</div>
+
+<script src="js/compositions.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/presets.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

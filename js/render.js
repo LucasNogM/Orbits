@@ -1,0 +1,453 @@
+(function (global) {
+  'use strict';
+
+  const P = global.OrbitalPhysics;
+  const TAU = Math.PI * 2;
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function niceStep(raw) {
+    if (!isFinite(raw) || raw <= 0) return 1;
+    const exp = Math.floor(Math.log10(raw));
+    const base = Math.pow(10, exp);
+    const f = raw / base;
+    let m = 1;
+    if (f >= 5) m = 5;
+    else if (f >= 2) m = 2;
+    return m * base;
+  }
+
+  function hexToRgba(hex, alpha) {
+    let h = String(hex || '#9aa7bd').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return 'rgba(' + (r || 0) + ',' + (g || 0) + ',' + (b || 0) + ',' + alpha + ')';
+  }
+
+  const Renderer = {
+    canvas: null,
+    ctx: null,
+    side: null,
+    sctx: null,
+    w: 0,
+    h: 0,
+    sw: 0,
+    sh: 0,
+    dpr: 1,
+    stars: null,
+    exag: 1,
+    userZoomed: false,
+    lastBodies: null,
+    cam: { cx: 0, cy: 0, scale: 90 },
+    offset: { x: 0, y: 0 },
+
+    init: function (viewCanvas, sideCanvas) {
+      this.canvas = viewCanvas;
+      this.ctx = viewCanvas.getContext('2d');
+      this.side = sideCanvas;
+      this.sctx = sideCanvas.getContext('2d');
+      this.resize();
+      const self = this;
+      window.addEventListener('resize', function () { self.resize(); });
+    },
+
+    resize: function () {
+      if (!this.canvas) return;
+      this.dpr = Math.min(2, window.devicePixelRatio || 1);
+
+      this.w = this.canvas.clientWidth;
+      this.h = this.canvas.clientHeight;
+      this.canvas.width = Math.max(1, Math.round(this.w * this.dpr));
+      this.canvas.height = Math.max(1, Math.round(this.h * this.dpr));
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      this.sw = this.side.clientWidth;
+      this.sh = this.side.clientHeight;
+      this.side.width = Math.max(1, Math.round(this.sw * this.dpr));
+      this.side.height = Math.max(1, Math.round(this.sh * this.dpr));
+      this.sctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      this.makeStars();
+
+      if (!this.userZoomed && this.lastBodies) this.fit(this.lastBodies);
+    },
+
+    makeStars: function () {
+      const off = document.createElement('canvas');
+      off.width = Math.max(1, this.w);
+      off.height = Math.max(1, this.h);
+      const g = off.getContext('2d');
+      let seed = 987654321;
+      const rnd = function () {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      const count = Math.round((this.w * this.h) / 2200);
+      for (let i = 0; i < count; i++) {
+        const x = rnd() * off.width;
+        const y = rnd() * off.height;
+        const r = rnd() * 1.1 + 0.2;
+        const a = rnd() * 0.5 + 0.08;
+        g.fillStyle = 'rgba(200,220,255,' + a.toFixed(3) + ')';
+        g.beginPath();
+        g.arc(x, y, r, 0, TAU);
+        g.fill();
+      }
+      this.stars = off;
+    },
+
+    toScreen: function (wx, wy) {
+      return {
+        x: (wx - this.cam.cx) * this.cam.scale + this.w / 2,
+        y: (wy - this.cam.cy) * this.cam.scale + this.h / 2
+      };
+    },
+
+    screenToWorld: function (sx, sy) {
+      return {
+        x: (sx - this.w / 2) / this.cam.scale + this.cam.cx,
+        y: (sy - this.h / 2) / this.cam.scale + this.cam.cy
+      };
+    },
+
+    fit: function (bodies) {
+      const com = P.comOf(bodies);
+      let maxR = 0.3;
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        const r = Math.hypot(b.x - com.x, b.y - com.y);
+        if (r > maxR) maxR = r;
+      }
+      this.cam.scale = clamp((Math.min(this.w, this.h) * 0.42) / maxR, 0.15, 200000);
+      this.cam.cx = com.x;
+      this.cam.cy = com.y;
+      this.offset.x = 0;
+      this.offset.y = 0;
+      this.userZoomed = false;
+    },
+
+    centerOn: function (bodies, snap) {
+      const com = P.comOf(bodies);
+      const tx = com.x + this.offset.x;
+      const ty = com.y + this.offset.y;
+      if (snap) {
+        this.cam.cx = tx;
+        this.cam.cy = ty;
+      } else {
+        this.cam.cx += (tx - this.cam.cx) * 0.14;
+        this.cam.cy += (ty - this.cam.cy) * 0.14;
+      }
+    },
+
+    focusOn: function (bodies, b) {
+      const com = P.comOf(bodies);
+      let nearest = Infinity;
+      for (let i = 0; i < bodies.length; i++) {
+        const o = bodies[i];
+        if (o === b || o.mass <= 0) continue;
+        const d = Math.hypot(o.x - b.x, o.y - b.y, o.z - b.z);
+        if (d > 1e-9 && d < nearest) nearest = d;
+      }
+      if (!isFinite(nearest)) nearest = 0.01;
+
+      this.offset.x = b.x - com.x;
+      this.offset.y = b.y - com.y;
+      this.cam.cx = b.x;
+      this.cam.cy = b.y;
+      this.cam.scale = clamp((Math.min(this.w, this.h) * 0.32) / nearest, 0.05, 300000);
+      this.userZoomed = true;
+    },
+
+    pan: function (dxPx, dyPx) {
+      this.offset.x -= dxPx / this.cam.scale;
+      this.offset.y -= dyPx / this.cam.scale;
+    },
+
+    zoomAt: function (sx, sy, factor) {
+      this.userZoomed = true;
+      const before = this.screenToWorld(sx, sy);
+      this.cam.scale = clamp(this.cam.scale * factor, 0.05, 300000);
+      const after = this.screenToWorld(sx, sy);
+      const dx = before.x - after.x;
+      const dy = before.y - after.y;
+      this.offset.x += dx;
+      this.offset.y += dy;
+      this.cam.cx += dx;
+      this.cam.cy += dy;
+    },
+
+    // Drawn size keeps the real radius ratios, with a floor and a cap that lifts on zoom.
+    visualRadius: function (b) {
+      const mean = P.meanRadiusKm(b);
+      const zoom = Math.pow(Math.max(0.02, this.cam.scale / 90), 0.15);
+      const cap = clamp(5 + 6 * zoom, 9, 34);
+      return clamp(mean * 0.0012 * zoom, 1.2, cap);
+    },
+
+    // Silhouette of the ellipsoid in the top-down view.
+    projectedAxes: function (b) {
+      const R = P.quatToMatrix(b.quat || [1, 0, 0, 0]);
+      const m00 = R[0] * b.a, m01 = R[1] * b.b, m02 = R[2] * b.c;
+      const m10 = R[3] * b.a, m11 = R[4] * b.b, m12 = R[5] * b.c;
+
+      const c11 = m00 * m00 + m01 * m01 + m02 * m02;
+      const c22 = m10 * m10 + m11 * m11 + m12 * m12;
+      const c12 = m00 * m10 + m01 * m11 + m02 * m12;
+
+      const tr = c11 + c22;
+      const det = c11 * c22 - c12 * c12;
+      const disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
+
+      return {
+        r1: Math.sqrt(tr / 2 + disc),
+        r2: Math.sqrt(Math.max(0, tr / 2 - disc)),
+        angle: 0.5 * Math.atan2(2 * c12, c11 - c22)
+      };
+    },
+
+    // Ring drawn in the top-down view: an annulus flattened by the axis tilt.
+    drawRing: function (ctx, b, p) {
+      const ring = b.ring;
+      const mean = P.meanRadiusKm(b);
+      if (!ring || !(ring.outer > 0) || !(ring.inner > 0)) return;
+
+      const vr = this.visualRadius(b);
+      const rx = (ring.outer / mean) * vr;
+      const ri = (ring.inner / mean) * vr;
+      const flat = Math.abs(Math.cos(((ring.tilt || 0) * Math.PI) / 180));
+      const ry = Math.max(rx * flat, 0.6);
+      const riy = Math.max(ri * flat, 0.25);
+      const color = ring.color || '#d9c9a3';
+      const alpha = ring.alpha == null ? 0.35 : ring.alpha;
+
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, rx, ry, 0, 0, TAU);
+      ctx.ellipse(p.x, p.y, ri, riy, 0, 0, TAU);
+      ctx.fillStyle = hexToRgba(color, alpha);
+      ctx.fill('evenodd');
+
+      ctx.strokeStyle = hexToRgba(color, Math.min(0.8, alpha + 0.3));
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, rx, ry, 0, 0, TAU);
+      ctx.stroke();
+    },
+
+    hitTest: function (bodies, sx, sy) {
+      let best = null;
+      let bestD = Infinity;
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        if (b.particle) continue;
+        const p = this.toScreen(b.x, b.y);
+        const ell = this.projectedAxes(b);
+        const k = this.visualRadius(b) / P.meanRadiusKm(b);
+        const reach = Math.max(11, Math.max(ell.r1, ell.r2) * k + 6);
+        const d = Math.hypot(p.x - sx, p.y - sy);
+        if (d < reach && d < bestD) {
+          best = b;
+          bestD = d;
+        }
+      }
+      return best;
+    },
+
+    draw: function (bodies, opts) {
+      const ctx = this.ctx;
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, this.w, this.h);
+      if (this.stars) ctx.drawImage(this.stars, 0, 0);
+
+      this.lastBodies = bodies;
+      this.centerOn(bodies, false);
+      const scale = this.cam.scale;
+
+      // grade
+      const step = niceStep(110 / scale);
+      const left = this.screenToWorld(0, 0).x;
+      const right = this.screenToWorld(this.w, 0).x;
+      const top = this.screenToWorld(0, 0).y;
+      const bottom = this.screenToWorld(0, this.h).y;
+
+      ctx.strokeStyle = 'rgba(110,150,210,0.09)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const x0 = Math.ceil(left / step) * step;
+      for (let x = x0; x <= right; x += step) {
+        const sx = (x - this.cam.cx) * scale + this.w / 2;
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, this.h);
+      }
+      const y0 = Math.ceil(top / step) * step;
+      for (let y = y0; y <= bottom; y += step) {
+        const sy = (y - this.cam.cy) * scale + this.h / 2;
+        ctx.moveTo(0, sy);
+        ctx.lineTo(this.w, sy);
+      }
+      ctx.stroke();
+
+      // rastros
+      if (opts && opts.trails) {
+        for (let i = 0; i < bodies.length; i++) {
+          const b = bodies[i];
+          const t = b.trail;
+          if (!t || t.length < 2) continue;
+          ctx.beginPath();
+          for (let k = 0; k < t.length; k++) {
+            const p = this.toScreen(t[k][0], t[k][1]);
+            if (k === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.strokeStyle = hexToRgba(b.color, 0.36);
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+      }
+
+      // belt particles
+      if (!opts || opts.showBelts !== false) {
+        for (let i = 0; i < bodies.length; i++) {
+          const b = bodies[i];
+          if (!b.particle) continue;
+          const p = this.toScreen(b.x, b.y);
+          if (p.x < 0 || p.x > this.w || p.y < 0 || p.y > this.h) continue;
+          ctx.fillStyle = hexToRgba(b.color, 0.55);
+          ctx.fillRect(p.x - 0.6, p.y - 0.6, 1.2, 1.2);
+        }
+      }
+
+      // corpos
+      ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        if (b.particle) continue;
+        const p = this.toScreen(b.x, b.y);
+        const ell = this.projectedAxes(b);
+        const k = this.visualRadius(b) / P.meanRadiusKm(b);
+        const rx = clamp(ell.r1 * k, 1.2, 40);
+        const ry = clamp(ell.r2 * k, 1.2, 40);
+        const reach = Math.max(rx, ry);
+        if (p.x < -80 || p.x > this.w + 80 || p.y < -80 || p.y > this.h + 80) continue;
+
+        const glow = ctx.createRadialGradient(p.x, p.y, reach * 0.3, p.x, p.y, reach * 2.6);
+        glow.addColorStop(0, hexToRgba(b.color, 0.3));
+        glow.addColorStop(1, hexToRgba(b.color, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, reach * 2.6, 0, TAU);
+        ctx.fill();
+
+        if (b.ring && (!opts || opts.showRings !== false)) {
+          this.drawRing(ctx, b, p);
+        }
+
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, rx, ry, ell.angle, 0, TAU);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        if (opts && opts.selectedId === b.id) {
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = '#5ee1ff';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, rx + 6, ry + 6, ell.angle, 0, TAU);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        if (b.label !== false || (opts && opts.selectedId === b.id) || this.cam.scale > 3000) {
+          ctx.fillStyle = 'rgba(230,238,252,0.62)';
+          ctx.fillText(b.name, p.x + reach + 6, p.y);
+        }
+      }
+
+      // barra de escala
+      const barValue = niceStep(120 / scale);
+      const barPx = barValue * scale;
+      const bx = this.w / 2 - barPx / 2;
+      const by = this.h - 26;
+      ctx.strokeStyle = 'rgba(125,139,163,0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + barPx, by);
+      ctx.moveTo(bx, by - 4);
+      ctx.lineTo(bx, by + 4);
+      ctx.moveTo(bx + barPx, by - 4);
+      ctx.lineTo(bx + barPx, by + 4);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(125,139,163,0.85)';
+      ctx.textAlign = 'center';
+      ctx.fillText(barValue + ' UA', bx + barPx / 2, by - 10);
+      ctx.textAlign = 'left';
+
+      this.drawSide(bodies, opts);
+    },
+
+    drawSide: function (bodies, opts) {
+      const ctx = this.sctx;
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, this.sw, this.sh);
+      if (!bodies.length) return;
+
+      const com = P.comOf(bodies);
+      let maxZ = 0.02;
+      for (let i = 0; i < bodies.length; i++) {
+        const dz = Math.abs(bodies[i].z - com.z);
+        if (dz > maxZ) maxZ = dz;
+      }
+
+      const scale = this.cam.scale;
+      const exag = clamp((this.sh * 0.36) / (maxZ * scale), 1, 40);
+      this.exag = exag;
+      const zScale = scale * exag;
+      const midY = this.sh / 2;
+
+      const sy0 = midY;
+
+      ctx.strokeStyle = 'rgba(110,150,210,0.2)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, sy0);
+      ctx.lineTo(this.sw, sy0);
+      ctx.stroke();
+
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        if (b.particle) continue;
+        const sx = (b.x - this.cam.cx) * scale + this.sw / 2;
+        const sy = midY - (b.z - com.z) * zScale;
+        if (sx < -8 || sx > this.sw + 8) continue;
+        if (b.ring && (!opts || opts.showRings !== false)) {
+          const halfW = 4.5 * (b.ring.outer / P.meanRadiusKm(b));
+          ctx.strokeStyle = hexToRgba(b.ring.color || '#d9c9a3', 0.55);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(sx - halfW, sy);
+          ctx.lineTo(sx + halfW, sy);
+          ctx.stroke();
+        }
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+  };
+
+  global.OrbitalRenderer = Renderer;
+})(window);

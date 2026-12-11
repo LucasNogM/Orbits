@@ -1,0 +1,439 @@
+(function () {
+  'use strict';
+
+  const P = window.OrbitalPhysics;
+  const R = window.OrbitalRenderer;
+  const UI = window.OrbitalUI;
+  const Presets = window.OrbitalPresets;
+
+  const BASE_DT = 0.02 / 365.25;
+  // Largest step for the slow bodies. Fast moons have their own step.
+  const MAX_STEP = 0.3 / 365.25;
+
+  const state = {
+    bodies: [],
+    running: false,
+    speedDays: 6.3,
+    trails: true,
+    showBelts: true,
+    showRings: true,
+    selectedId: null,
+    simYears: 0,
+    merged: false,
+    snapshot: []
+  };
+
+  function cloneBody(b) {
+    return {
+      id: b.id,
+      name: b.name,
+      type: b.type,
+      comp: b.comp,
+      color: b.color,
+      mass: b.mass,
+      a: b.a,
+      b: b.b,
+      c: b.c,
+      spinPeriodHours: b.spinPeriodHours || 0,
+      quat: b.quat ? b.quat.slice() : [1, 0, 0, 0],
+      ring: b.ring ? {
+        inner: b.ring.inner, outer: b.ring.outer, tilt: b.ring.tilt,
+        color: b.ring.color, alpha: b.ring.alpha
+      } : null,
+      x: b.x, y: b.y, z: b.z,
+      vx: b.vx, vy: b.vy, vz: b.vz,
+      internal: b.internal || 0,
+      trail: []
+    };
+  }
+
+  function captureSnapshot() {
+    state.snapshot = state.bodies.map(cloneBody);
+  }
+
+  function handleEvents(events) {
+    if (!events || !events.length) return;
+    state.merged = true;
+    const stamp = UI.fmtYears(state.simYears);
+    events.forEach(function (ev) {
+      UI.pushLog(stamp + ' — ' + ev.message);
+      if (ev.absorbed === state.selectedId) state.selectedId = null;
+    });
+    UI.refresh();
+  }
+
+  const app = {
+    state: state,
+
+    get selected() {
+      return state.bodies.find(function (b) { return b.id === state.selectedId; }) || null;
+    },
+
+    select: function (id) {
+      state.selectedId = id;
+      UI.refresh();
+    },
+
+    add: function (body) {
+      body.id = Presets.newId();
+      state.bodies.push(body);
+      state.snapshot.push(cloneBody(body));
+      state.selectedId = body.id;
+      UI.refresh();
+    },
+
+    remove: function (id) {
+      state.bodies = state.bodies.filter(function (b) { return b.id !== id; });
+      state.snapshot = state.snapshot.filter(function (b) { return b.id !== id; });
+      if (state.selectedId === id) state.selectedId = null;
+      UI.refresh();
+    },
+
+    clear: function () {
+      state.bodies = [];
+      state.snapshot = [];
+      state.selectedId = null;
+      state.simYears = 0;
+      state.merged = false;
+      UI.clearLog();
+      UI.refresh();
+    },
+
+    reset: function () {
+      state.bodies = state.snapshot.map(cloneBody);
+      state.simYears = 0;
+      state.merged = false;
+      if (!state.bodies.some(function (b) { return b.id === state.selectedId; })) {
+        state.selectedId = null;
+      }
+      UI.clearLog();
+      UI.refresh();
+      UI.pushLog('Simulation reset to the initial state');
+      app.setRunning(false);
+    },
+
+    syncInitial: function (b) {
+      if (state.simYears !== 0) return;
+      const index = state.snapshot.findIndex(function (s) { return s.id === b.id; });
+      if (index >= 0) state.snapshot[index] = cloneBody(b);
+    },
+
+    loadPreset: function (key) {
+      const preset = Presets.list.find(function (p) { return p.key === key; });
+      if (!preset) return;
+      state.bodies = preset.build();
+      state.selectedId = null;
+      state.simYears = 0;
+      state.merged = false;
+      captureSnapshot();
+      UI.clearLog();
+      UI.refresh();
+      R.fit(state.bodies);
+      app.setRunning(false);
+    },
+
+    setRunning: function (v) {
+      state.running = v;
+      UI.setPlaying(v);
+    },
+
+    setSpeed: function (days) {
+      state.speedDays = days;
+    },
+
+    setTrails: function (v) {
+      state.trails = v;
+    },
+
+    setBelts: function (v) {
+      state.showBelts = v;
+    },
+
+    setRings: function (v) {
+      state.showRings = v;
+    },
+
+    focusSelected: function () {
+      const b = app.selected;
+      if (!b) return;
+      R.focusOn(state.bodies, b);
+    },
+
+    step: function () {
+      const result = P.simulate(state.bodies, 1 / 365.25, BASE_DT, 4000, 0, state.trails ? 0.4 / R.cam.scale : 0);
+      state.simYears += result.simulated;
+      handleEvents(result.events);
+      UI.refreshList();
+      app.setRunning(false);
+    },
+
+    fitView: function () {
+      R.fit(state.bodies);
+    },
+
+    centerView: function () {
+      R.offset.x = 0;
+      R.offset.y = 0;
+    },
+
+    exportJSON: function () {
+      const data = {
+        app: 'orbitas',
+        version: 1,
+        units: { mass: 'Msun', distance: 'AU', velocity: 'AU/yr' },
+        time: state.simYears,
+        bodies: state.bodies.map(function (b) {
+          return {
+            name: b.name,
+            type: b.type,
+            comp: b.comp,
+            color: b.color,
+            mass: b.mass,
+            a: b.a,
+            b: b.b,
+            c: b.c,
+            spinPeriodHours: b.spinPeriodHours || 0,
+            quat: b.quat || [1, 0, 0, 0],
+            ring: b.ring || null,
+            internal: b.internal || 0,
+            x: b.x, y: b.y, z: b.z,
+            vx: b.vx, vy: b.vy, vz: b.vz
+          };
+        })
+      };
+
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'orbit-system.json';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    },
+
+    importJSON: function (file) {
+      const reader = new FileReader();
+
+      reader.onload = function () {
+        try {
+          const data = JSON.parse(reader.result);
+          if (!data || !Array.isArray(data.bodies)) {
+            throw new Error('File has no body list');
+          }
+
+          const bodies = data.bodies.map(function (raw) {
+            const type = typeof raw.type === 'string' ? raw.type : 'custom';
+            const comp = window.OrbitalCompositions.get(type, raw.comp);
+            const color = typeof raw.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.color)
+              ? raw.color
+              : comp.color;
+
+            return {
+              id: Presets.newId(),
+              name: typeof raw.name === 'string' && raw.name ? raw.name : 'Body',
+              type: type,
+              comp: comp.key,
+              color: color,
+              mass: Math.max(1e-20, Number(raw.mass) || 1),
+              a: Math.max(0.001, Number(raw.a) || Number(raw.radiusKm) || 1),
+              b: Math.max(0.001, Number(raw.b) || Number(raw.radiusKm) || 1),
+              c: Math.max(0.001, Number(raw.c) || Number(raw.radiusKm) || 1),
+              spinPeriodHours: Math.max(0, Number(raw.spinPeriodHours) || 0),
+              quat: Array.isArray(raw.quat) && raw.quat.length === 4 && raw.quat.every(function (v) { return isFinite(v); })
+                ? raw.quat
+                : [1, 0, 0, 0],
+              internal: Math.max(0, Number(raw.internal) || 0),
+              ring: raw.ring && Number(raw.ring.outer) > 0 && Number(raw.ring.inner) > 0 ? {
+                inner: Number(raw.ring.inner),
+                outer: Number(raw.ring.outer),
+                tilt: Number(raw.ring.tilt) || 0,
+                color: typeof raw.ring.color === 'string' ? raw.ring.color : '#d9c9a3',
+                alpha: isFinite(Number(raw.ring.alpha)) ? Number(raw.ring.alpha) : 0.35
+              } : null,
+              x: Number(raw.x) || 0,
+              y: Number(raw.y) || 0,
+              z: Number(raw.z) || 0,
+              vx: Number(raw.vx) || 0,
+              vy: Number(raw.vy) || 0,
+              vz: Number(raw.vz) || 0,
+              trail: []
+            };
+          });
+
+          state.bodies = bodies;
+          state.selectedId = null;
+          state.simYears = Number(data.time) || 0;
+          state.merged = false;
+          captureSnapshot();
+          UI.clearLog();
+          UI.refresh();
+          R.fit(state.bodies);
+          UI.pushLog('System imported');
+          app.setRunning(false);
+        } catch (err) {
+          window.alert('Could not import: ' + err.message);
+        }
+      };
+
+      reader.readAsText(file);
+    }
+  };
+
+  window.OrbitalApp = app;
+
+  let last = 0;
+  let perfSum = 0;
+  let perfN = 0;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+
+    if (!last) last = now;
+    const dtReal = Math.min((now - last) / 1000, 0.05);
+    last = now;
+
+    const t0 = performance.now();
+
+    if (state.running && state.bodies.length > 0) {
+      const targetYears = (dtReal * state.speedDays) / 365.25;
+      const heavy = state.bodies.length > 200;
+      // Keep the step count bounded, but never let the step get too long:
+      // the inner moons need a short step to stay bound.
+      const steps = 150;
+      const dt = Math.min(Math.max(BASE_DT, targetYears / steps), MAX_STEP);
+      const trailStep = state.trails ? 0.4 / R.cam.scale : 0;
+      // The step cap can need more steps than the frame target: allow them,
+      // and let the time budget stop the work instead.
+      const maxSteps = heavy ? 1200 : 400;
+      const result = P.simulate(state.bodies, targetYears, dt, maxSteps, heavy ? 120 : 0, trailStep);
+      state.simYears += result.simulated;
+      handleEvents(result.events);
+    }
+
+    const analysis = P.analyze(state.bodies);
+    if (analysis.status === 'single' && state.merged) {
+      analysis.status = 'collapsed';
+      analysis.label = 'Collapsed: one body left';
+    }
+
+    R.draw(state.bodies, {
+      trails: state.trails,
+      selectedId: state.selectedId,
+      showBelts: state.showBelts,
+      showRings: state.showRings
+    });
+    UI.updateStats(analysis);
+
+    perfSum += performance.now() - t0;
+    perfN++;
+    if (perfN >= 10) {
+      document.getElementById('perf').textContent = (perfSum / perfN).toFixed(1) + ' ms';
+      perfSum = 0;
+      perfN = 0;
+    }
+  }
+
+  // ---------- interação no canvas ----------
+
+  const canvas = document.getElementById('view');
+  const tooltip = document.getElementById('tooltip');
+
+  let dragging = false;
+  let movedFar = false;
+  let lastX = 0;
+  let lastY = 0;
+
+  function hideTooltip() {
+    tooltip.classList.add('hidden');
+  }
+
+  function showTooltip(b, x, y) {
+    const comp = window.OrbitalCompositions.get(b.type, b.comp);
+    tooltip.textContent = '';
+
+    const name = document.createElement('b');
+    name.textContent = b.name;
+    const line1 = document.createElement('div');
+    line1.textContent = comp.label;
+    const line2 = document.createElement('div');
+    line2.textContent = UI.fmtMass(b.mass) + ' · z ' + b.z.toFixed(3) + ' AU';
+    const line3 = document.createElement('div');
+    line3.textContent = Math.round(b.a) + ' × ' + Math.round(b.b) + ' × ' + Math.round(b.c) + ' km';
+
+    tooltip.appendChild(name);
+    tooltip.appendChild(line1);
+    tooltip.appendChild(line2);
+    tooltip.appendChild(line3);
+    tooltip.classList.remove('hidden');
+    tooltip.style.left = Math.round(x + 14) + 'px';
+    tooltip.style.top = Math.round(y + 14) + 'px';
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    dragging = true;
+    movedFar = false;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.style.cursor = 'grabbing';
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    const rect = canvas.getBoundingClientRect();
+
+    if (dragging) {
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.abs(dx) + Math.abs(dy) > 2) movedFar = true;
+      R.pan(dx, dy);
+      lastX = e.clientX;
+      lastY = e.clientY;
+      hideTooltip();
+      return;
+    }
+
+    const b = R.hitTest(state.bodies, e.clientX - rect.left, e.clientY - rect.top);
+    if (b) showTooltip(b, e.clientX - rect.left, e.clientY - rect.top);
+    else hideTooltip();
+  });
+
+  canvas.addEventListener('pointerup', function (e) {
+    dragging = false;
+    canvas.style.cursor = 'grab';
+    if (movedFar) return;
+    const rect = canvas.getBoundingClientRect();
+    const b = R.hitTest(state.bodies, e.clientX - rect.left, e.clientY - rect.top);
+    app.select(b ? b.id : null);
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    hideTooltip();
+  });
+
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    R.zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+
+  document.getElementById('btnFit').addEventListener('click', function () {
+    app.fitView();
+  });
+
+  document.getElementById('btnCenter').addEventListener('click', function () {
+    app.centerView();
+  });
+
+  document.getElementById('btnFocus').addEventListener('click', function () {
+    app.focusSelected();
+  });
+
+  // ---------- início ----------
+
+  R.init(document.getElementById('view'), document.getElementById('side'));
+  UI.init(app);
+  app.loadPreset('solar');
+  requestAnimationFrame(frame);
+})();
