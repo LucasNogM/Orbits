@@ -331,9 +331,9 @@
     // scale, as the footer says; collisions use the real shape.
     visualRadius: function (b) {
       const mean = P.meanRadiusKm(b);
-      const zoom = Math.pow(Math.max(0.02, this.cam.scale / 90), 0.15);
-      const cap = clamp(26 + 18 * zoom, 34, 110);
-      return clamp(0.055 * Math.sqrt(Math.max(mean, 0)) * zoom, 2.2, cap);
+      const zoom = Math.pow(Math.max(0.02, this.cam.scale / 90), 0.35);
+      const cap = clamp(22 + 14 * zoom, 28, 110);
+      return clamp(0.042 * Math.sqrt(Math.max(mean, 0)) * zoom, 1.8, cap);
     },
 
     // Silhouette of the ellipsoid in the top-down view.
