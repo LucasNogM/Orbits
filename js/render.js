@@ -44,6 +44,10 @@
     lastBodies: null,
     cam: { cx: 0, cy: 0, scale: 90 },
     offset: { x: 0, y: 0 },
+    // Id of the body the camera follows, if any. Kept by id, not by place:
+    // bodies are removed and replaced, so the place alone goes stale.
+    followId: null,
+    followOffset: { x: 0, y: 0 },
 
     init: function (viewCanvas, sideCanvas) {
       this.canvas = viewCanvas;
@@ -127,10 +131,25 @@
       this.cam.cy = com.y;
       this.offset.x = 0;
       this.offset.y = 0;
+      this.followId = null;
+      this.followOffset.x = 0;
+      this.followOffset.y = 0;
       this.userZoomed = false;
     },
 
     centerOn: function (bodies, snap) {
+      // While following, the camera sticks to the body itself, with no lag:
+      // a lagging camera would smear the small orbit of a moon.
+      if (this.followId !== null) {
+        const b = this.bodyById(bodies, this.followId);
+        if (b) {
+          this.cam.cx = b.x + this.followOffset.x;
+          this.cam.cy = b.y + this.followOffset.y;
+          return;
+        }
+        // The followed body is gone (merged or removed): back to the center.
+        this.clearFollow();
+      }
       const com = P.comOf(bodies);
       const tx = com.x + this.offset.x;
       const ty = com.y + this.offset.y;
@@ -154,6 +173,9 @@
       }
       if (!isFinite(nearest)) nearest = 0.01;
 
+      this.followId = b.id;
+      this.followOffset.x = 0;
+      this.followOffset.y = 0;
       this.offset.x = b.x - com.x;
       this.offset.y = b.y - com.y;
       this.cam.cx = b.x;
@@ -162,7 +184,116 @@
       this.userZoomed = true;
     },
 
+    bodyById: function (bodies, id) {
+      for (let i = 0; i < bodies.length; i++) {
+        if (bodies[i].id === id) return bodies[i];
+      }
+      return null;
+    },
+
+    // Stop following and return to the center of mass.
+    clearFollow: function () {
+      this.followId = null;
+      this.followOffset.x = 0;
+      this.followOffset.y = 0;
+      this.offset.x = 0;
+      this.offset.y = 0;
+    },
+
+    // Dashed guide: the orbit of a satellite, from its orbit right now.
+    // It is redrawn each frame around the parent's current place, so it
+    // travels with the parent without bending. Its shape only changes
+    // when the real orbit changes. Trails stay absolute; this is only a guide.
+    drawOrbitGuide: function (ctx, sat, parent) {
+      const rx = sat.x - parent.x, ry = sat.y - parent.y, rz = sat.z - parent.z;
+      const vx = sat.vx - parent.vx, vy = sat.vy - parent.vy, vz = sat.vz - parent.vz;
+      const r = Math.sqrt(rx * rx + ry * ry + rz * rz);
+      if (!(r > 1e-12)) return;
+      const mu = P.G * (parent.mass + sat.mass);
+      const v2 = vx * vx + vy * vy + vz * vz;
+      const eps = 0.5 * v2 - mu / r;
+      if (!(eps < 0)) return;
+      const aOrb = -mu / (2 * eps);
+      if (!(aOrb > 0) || !isFinite(aOrb)) return;
+
+      const hx = ry * vz - rz * vy;
+      const hy = rz * vx - rx * vz;
+      const hz = rx * vy - ry * vx;
+      const hLen = Math.sqrt(hx * hx + hy * hy + hz * hz);
+      if (!(hLen > 1e-15)) return;
+      const ux = hx / hLen, uy = hy / hLen, uz = hz / hLen;
+
+      // Eccentricity vector: (v x h) / mu - r / |r|.
+      const cx = vy * hz - vz * hy;
+      const cy = vz * hx - vx * hz;
+      const cz = vx * hy - vy * hx;
+      const ex = cx / mu - rx / r;
+      const ey = cy / mu - ry / r;
+      const ez = cz / mu - rz / r;
+      const e = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      if (!(e < 1)) return;
+
+      let px, py, pz;
+      if (e > 1e-6) {
+        px = ex / e; py = ey / e; pz = ez / e;
+      } else {
+        px = rx / r; py = ry / r; pz = rz / r;
+      }
+      // Second axis of the orbital plane: h x periapsis direction.
+      const qx = uy * pz - uz * py;
+      const qy = uz * px - ux * pz;
+      const qz = ux * py - uy * px;
+      const flat = Math.sqrt(Math.max(0, 1 - e * e));
+
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = hexToRgba(sat.color, 0.5);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const steps = 72;
+      for (let k = 0; k <= steps; k++) {
+        const ang = (TAU * k) / steps;
+        const cA = Math.cos(ang), sA = Math.sin(ang);
+        const wx = parent.x + aOrb * ((cA - e) * px + flat * sA * qx);
+        const wy = parent.y + aOrb * ((cA - e) * py + flat * sA * qy);
+        const p = this.toScreen(wx, wy);
+        if (k === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    drawOrbitGuides: function (ctx, bodies) {
+      if (this.followId === null) return;
+      const f = this.bodyById(bodies, this.followId);
+      if (!f) return;
+      // Orbits of the bodies bound to the followed one (its moons).
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        if (b === f || b.mass <= 0) continue;
+        this.drawOrbitGuide(ctx, b, f);
+      }
+      // And the followed body's own orbit around its heavier neighbor.
+      let parent = null;
+      let best = Infinity;
+      for (let i = 0; i < bodies.length; i++) {
+        const o = bodies[i];
+        if (o === f || o.mass <= f.mass * 10) continue;
+        const d = Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z);
+        if (d < best) { best = d; parent = o; }
+      }
+      if (parent) this.drawOrbitGuide(ctx, f, parent);
+    },
+
     pan: function (dxPx, dyPx) {
+      if (this.followId !== null) {
+        // Dragging while following only shifts the view; it does not
+        // stop the follow. Clicking empty space stops it.
+        this.followOffset.x -= dxPx / this.cam.scale;
+        this.followOffset.y -= dyPx / this.cam.scale;
+        return;
+      }
       this.offset.x -= dxPx / this.cam.scale;
       this.offset.y -= dyPx / this.cam.scale;
     },
@@ -174,8 +305,13 @@
       const after = this.screenToWorld(sx, sy);
       const dx = before.x - after.x;
       const dy = before.y - after.y;
-      this.offset.x += dx;
-      this.offset.y += dy;
+      if (this.followId !== null) {
+        this.followOffset.x += dx;
+        this.followOffset.y += dy;
+      } else {
+        this.offset.x += dx;
+        this.offset.y += dy;
+      }
       this.cam.cx += dx;
       this.cam.cy += dy;
     },
@@ -308,6 +444,9 @@
           ctx.stroke();
         }
       }
+
+      // Orbit guides (dashed), only while following a body.
+      this.drawOrbitGuides(ctx, bodies);
 
       // belt particles
       if (!opts || opts.showBelts !== false) {

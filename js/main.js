@@ -172,6 +172,7 @@
     },
 
     centerView: function () {
+      R.clearFollow();
       R.offset.x = 0;
       R.offset.y = 0;
     },
@@ -402,10 +403,16 @@
   canvas.addEventListener('pointerup', function (e) {
     dragging = false;
     canvas.style.cursor = 'grab';
-    if (movedFar) return;
-    const rect = canvas.getBoundingClientRect();
-    const b = R.hitTest(state.bodies, e.clientX - rect.left, e.clientY - rect.top);
-    app.select(b ? b.id : null);
+          if (movedFar) return;
+      const rect = canvas.getBoundingClientRect();
+      const b = R.hitTest(state.bodies, e.clientX - rect.left, e.clientY - rect.top);
+      if (b) {
+        app.select(b.id);
+      } else {
+        // Clicking empty space clears the follow, as before.
+        R.clearFollow();
+        app.select(null);
+      }
   });
 
   canvas.addEventListener('pointerleave', function () {
