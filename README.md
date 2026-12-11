@@ -1,17 +1,25 @@
 # Orbits
 
+**Open the simulator: <https://lucasnogm.github.io/Orbits/>**
+
 A static gravity simulator for the browser. It runs full 3D mutually
 gravitating bodies in real astronomical units, with no build step and no
 server-side code.
 
-Open `index.html` in a browser, or serve the folder with any static file
+## Run locally (optional)
+
+You do not need this if you use the link above. To run the code on your own
+machine, clone the repository and serve the folder with any static file
 server:
 
 ```sh
+git clone https://github.com/LucasNogM/Orbits.git
+cd Orbits
 python -m http.server 8000
 ```
 
-Then visit <http://localhost:8000>.
+Then visit <http://localhost:8000>. You can also open `index.html` directly
+in a browser.
 
 ## Features
 
@@ -96,9 +104,10 @@ browser scripts that share globals (`OrbitalPhysics`, `OrbitalPresets`,
 
 ## Deploy
 
-The folder is a plain static site. Any static host works, including
-GitHub Pages: push the repository and enable Pages on the `main` branch,
-root folder.
+This repository is published with GitHub Pages from the `main` branch, root
+folder, at <https://lucasnogm.github.io/Orbits/>. Push to `main` to update
+the live site. The folder is a plain static site, so any other static host
+also works.
 
 ## Notes
 
