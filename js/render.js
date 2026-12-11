@@ -322,18 +322,44 @@
       this.cam.cy += dy;
     },
 
-    // Drawn size follows the square root of the real radius. With a
-    // plain linear size and a low cap, the Sun and the gas giants all
-    // hit the cap and drew the same size. The square root keeps the
-    // real order (Sun largest by far, then Jupiter and Saturn) while
-    // compressing ratios no screen could show at true scale: the real
-    // Sun is 109 Earth radii, drawn here at about 10. Still not to
+    // Drawn size follows the square root of the real radius and
+    // grows with the zoom. The square root keeps the real order
+    // (Sun largest, then Jupiter and Saturn) while compressing
+    // ratios no screen could show at true scale. Still not to
     // scale, as the footer says; collisions use the real shape.
+    // displayRadius then keeps discs apart on screen.
     visualRadius: function (b) {
       const mean = P.meanRadiusKm(b);
       const zoom = Math.pow(Math.max(0.02, this.cam.scale / 90), 0.35);
       const cap = clamp(22 + 14 * zoom, 28, 110);
       return clamp(0.042 * Math.sqrt(Math.max(mean, 0)) * zoom, 1.8, cap);
+    },
+
+    // Drawn radius after the neighbor cap. With the nearest body on
+    // screen, 96% of the distance between them is split in
+    // proportion to the square root of the drawn radii. A pair that
+    // are each other's nearest body then never overlaps, and the
+    // smaller one still gets a visible share. In the wide fit view
+    // Mercury sits a few pixels from the Sun center; this keeps
+    // both discs clear there. At closer zoom the cap does not bind.
+    displayRadius: function (bodies, b) {
+      const vr = this.visualRadius(b);
+      const p = this.toScreen(b.x, b.y);
+      let nearest = Infinity;
+      let nearBody = null;
+      for (let i = 0; i < bodies.length; i++) {
+        const o = bodies[i];
+        if (o === b || o.particle) continue;
+        const q = this.toScreen(o.x, o.y);
+        const d = Math.hypot(p.x - q.x, p.y - q.y);
+        if (d < nearest) { nearest = d; nearBody = o; }
+      }
+      if (nearBody && isFinite(nearest)) {
+        const ov = this.visualRadius(nearBody);
+        const share = Math.sqrt(vr) / (Math.sqrt(vr) + Math.sqrt(Math.max(ov, 0.0001)));
+        return Math.min(vr, nearest * 0.96 * share);
+      }
+      return vr;
     },
 
     // Silhouette of the ellipsoid in the top-down view.
@@ -358,12 +384,12 @@
     },
 
     // Ring drawn in the top-down view: an annulus flattened by the axis tilt.
-    drawRing: function (ctx, b, p) {
+    drawRing: function (ctx, b, p, bodies) {
       const ring = b.ring;
       const mean = P.meanRadiusKm(b);
       if (!ring || !(ring.outer > 0) || !(ring.inner > 0)) return;
 
-      const vr = this.visualRadius(b);
+      const vr = bodies ? this.displayRadius(bodies, b) : this.visualRadius(b);
       const rx = (ring.outer / mean) * vr;
       const ri = (ring.inner / mean) * vr;
       const flat = Math.abs(Math.cos(((ring.tilt || 0) * Math.PI) / 180));
@@ -393,7 +419,7 @@
         if (b.particle) continue;
         const p = this.toScreen(b.x, b.y);
         const ell = this.projectedAxes(b);
-        const k = this.visualRadius(b) / P.meanRadiusKm(b);
+        const k = this.displayRadius(bodies, b) / P.meanRadiusKm(b);
         const reach = Math.max(11, Math.max(ell.r1, ell.r2) * k + 6);
         const d = Math.hypot(p.x - sx, p.y - sy);
         if (d < reach && d < bestD) {
@@ -482,22 +508,15 @@
         if (b.particle) continue;
         const p = this.toScreen(b.x, b.y);
         const ell = this.projectedAxes(b);
-        const k = this.visualRadius(b) / P.meanRadiusKm(b);
-        const rx = clamp(ell.r1 * k, 1.5, 120);
-        const ry = clamp(ell.r2 * k, 1.5, 120);
+        const k = this.displayRadius(bodies, b) / P.meanRadiusKm(b);
+        const rx = clamp(ell.r1 * k, 0.7, 120);
+        const ry = clamp(ell.r2 * k, 0.7, 120);
         const reach = Math.max(rx, ry);
         if (p.x < -80 || p.x > this.w + 80 || p.y < -80 || p.y > this.h + 80) continue;
 
-        const glow = ctx.createRadialGradient(p.x, p.y, reach * 0.3, p.x, p.y, reach * 2.6);
-        glow.addColorStop(0, hexToRgba(b.color, 0.3));
-        glow.addColorStop(1, hexToRgba(b.color, 0));
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, reach * 2.6, 0, TAU);
-        ctx.fill();
 
         if (b.ring && (!opts || opts.showRings !== false)) {
-          this.drawRing(ctx, b, p);
+          this.drawRing(ctx, b, p, bodies);
         }
 
         ctx.fillStyle = b.color;
@@ -523,6 +542,26 @@
           ctx.fillStyle = 'rgba(230,238,252,0.62)';
           ctx.fillText(b.name, p.x + reach + 6, p.y);
         }
+      }
+
+      // Glows after the bodies: the glow fades over empty space,
+      // but bodies and rings draw opaque first, so a planet inside
+      // the glow range of another body stays visible.
+      for (let i = 0; i < bodies.length; i++) {
+        const gb = bodies[i];
+        if (gb.particle) continue;
+        const gp = this.toScreen(gb.x, gb.y);
+        const gell = this.projectedAxes(gb);
+        const gk = this.displayRadius(bodies, gb) / P.meanRadiusKm(gb);
+        const greach = clamp(Math.max(gell.r1, gell.r2) * gk, 1.0, 120);
+        if (gp.x < -80 || gp.x > this.w + 80 || gp.y < -80 || gp.y > this.h + 80) continue;
+        const glow = ctx.createRadialGradient(gp.x, gp.y, greach * 0.3, gp.x, gp.y, greach * 1.5);
+        glow.addColorStop(0, hexToRgba(gb.color, 0.25));
+        glow.addColorStop(1, hexToRgba(gb.color, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(gp.x, gp.y, greach * 1.5, 0, TAU);
+        ctx.fill();
       }
 
       // barra de escala
