@@ -301,6 +301,14 @@
   // draws: the simulation step waits. At high time speed one step
   // can take most of a frame, and the drag felt it as lag.
   let draggingNow = false;
+  // True for a moment after the last wheel step. A zoom changes every
+  // pixel on screen, so it gets the same light frame as a drag.
+  let zoomingNow = false;
+  let zoomTimer = 0;
+  function endZoom() {
+    zoomingNow = false;
+    R.setQuality(1);
+  }
   // Real time between screen frames. The old read-out only timed the
   // script of one frame, which hid the cost of painting the canvas.
   let lastFrameAt = 0;
@@ -368,7 +376,7 @@
     // key covers the camera, the follow state and the selection,
     // so a pan, a zoom or a click always redraws.
     const drawKey = !state.running
-      ? [draggingNow, R.cam.cx, R.cam.cy, R.cam.scale, R.followId,
+      ? [draggingNow, zoomingNow, R.cam.cx, R.cam.cy, R.cam.scale, R.followId,
          R.followOffset.x, R.followOffset.y, R.offset.x, R.offset.y,
          state.selectedId, state.sideHoverId, state.trails,
          state.showBelts, state.showRings, state.bodies.length].join('|')
@@ -385,7 +393,7 @@
       sideHoverId: state.sideHoverId,
       showBelts: state.showBelts,
       showRings: state.showRings,
-      fast: draggingNow
+      fast: draggingNow || zoomingNow
     });
     UI.updateStats(analysis);
 
@@ -503,6 +511,14 @@
   canvas.addEventListener('wheel', function (e) {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
+    // Half density and a light frame until the wheel stops. A zoom
+    // repaints the whole view, and at full density that felt slow.
+    if (!zoomingNow) {
+      zoomingNow = true;
+      R.setQuality(0.5);
+    }
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(endZoom, 180);
     R.zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
 
