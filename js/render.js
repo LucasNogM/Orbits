@@ -338,7 +338,9 @@
 
     // Generic pushed-apart layout for the top view. Drawn sizes stay
     // at visualRadius, so the Sun keeps a large drawn disc and no
-    // body ever shrinks to fit a neighbor. When two discs would
+    // body ever shrinks to fit a neighbor. A ring also counts as an
+    // obstacle: a smaller body stays out to the ring outer edge, not
+    // only out of the disc. When two discs (or a disc and a ring) would
     // overlap on screen, the smaller one moves outward along the
     // center line until the discs clear by a small gap. Only the
     // drawn position changes; physics keeps the real position. This
@@ -352,7 +354,19 @@
         const b = bodies[i];
         if (b.particle) continue;
         const p = this.toScreen(b.x, b.y);
-        items.push({ body: b, x: p.x, y: p.y, r: this.visualRadius(b), dx: 0, dy: 0 });
+        items.push({ body: b, x: p.x, y: p.y, r: this.visualRadius(b), ringRx: 0, ringRy: 0, dx: 0, dy: 0 });
+      }
+      // Outer ring radius on screen, for bodies that draw a ring. The
+      // ring ellipse has axes rx by ry; ry flattens with the ring tilt.
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const ring = it.body.ring;
+        if (!ring || !(ring.outer > 0)) continue;
+        const mean = P.meanRadiusKm(it.body);
+        if (!(mean > 0)) continue;
+        it.ringRx = (ring.outer / mean) * it.r;
+        const flat = Math.abs(Math.cos(((ring.tilt || 0) * Math.PI) / 180));
+        it.ringRy = Math.max(it.ringRx * flat, 0.6);
       }
       items.sort(function (a, c) { return c.r - a.r; });
       const placed = [];
@@ -368,7 +382,17 @@
             let ux = it.x - o.x;
             let uy = it.y - o.y;
             let d = Math.hypot(ux, uy);
-            const need = it.r + o.r + 2;
+            // Obstacle radius of the placed body in this direction:
+            // the ring outer edge when it has a ring, else its disc.
+            // Ellipse radius at angle theta: 1 / sqrt((cos/rx)^2 + (sin/ry)^2).
+            let obsR = o.r;
+            if (o.ringRx > 0 && d > 1e-9) {
+              const cth = ux / d;
+              const sth = uy / d;
+              const denom = Math.sqrt((cth * cth) / (o.ringRx * o.ringRx) + (sth * sth) / (o.ringRy * o.ringRy));
+              if (denom > 0) obsR = Math.max(o.r, 1 / denom);
+            }
+            const need = it.r + obsR + 2;
             if (d >= need) continue;
             if (d < 1e-9) { ux = 1; uy = 0; d = 1; }
             const push = need - d;
