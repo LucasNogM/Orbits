@@ -348,7 +348,7 @@
     // key covers the camera, the follow state and the selection,
     // so a pan, a zoom or a click always redraws.
     const drawKey = !state.running
-      ? [R.cam.cx, R.cam.cy, R.cam.scale, R.followId,
+      ? [draggingNow, R.cam.cx, R.cam.cy, R.cam.scale, R.followId,
          R.followOffset.x, R.followOffset.y, R.offset.x, R.offset.y,
          state.selectedId, state.sideHoverId, state.trails,
          state.showBelts, state.showRings, state.bodies.length].join('|')
@@ -438,16 +438,12 @@
       lastX = e.clientX;
       lastY = e.clientY;
       hideTooltip();
-      // Draw in this same event, not on the next animation frame,
-      // so the view follows the pointer with no extra lag.
-      R.draw(state.bodies, {
-        trails: state.trails,
-        selectedId: state.selectedId,
-        sideHoverId: state.sideHoverId,
-        showBelts: state.showBelts,
-        showRings: state.showRings,
-        fast: true
-      });
+      // Do not draw here. A mouse can report far more moves per
+      // second than the screen shows frames. One draw per move
+      // queues work faster than the screen drains it, and the
+      // view falls seconds behind the pointer. The pan above is
+      // cheap; the frame loop draws once per screen frame with
+      // every move since the last frame already applied.
       return;
     }
 
