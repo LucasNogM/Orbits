@@ -9,6 +9,11 @@
   const BASE_DT = 0.02 / 365.25;
   // Largest step for the slow bodies. Fast moons have their own step.
   const MAX_STEP = 0.3 / 365.25;
+  // Trail points stay about 2 px apart on screen (was 0.4 px, which
+  // at high zoom filled every trail with sub-pixel points and made
+  // the draw pass cost a full frame; pan, zoom and panel scroll all
+  // felt it). The floor keeps very close orbits smooth at extreme
+  // zoom without storing more points than the screen can show.
 
   const state = {
     bodies: [],
@@ -161,7 +166,7 @@
     },
 
     step: function () {
-      const result = P.simulate(state.bodies, 1 / 365.25, BASE_DT, 4000, 0, state.trails ? 0.4 / R.cam.scale : 0);
+      const result = P.simulate(state.bodies, 1 / 365.25, BASE_DT, 4000, 0, state.trails ? trailStepNow() : 0);
       state.simYears += result.simulated;
       handleEvents(result.events);
       UI.refreshList();
@@ -283,6 +288,10 @@
     }
   };
 
+  function trailStepNow() {
+    return Math.max(2 / R.cam.scale, 0.00005);
+  }
+
   window.OrbitalApp = app;
 
   let last = 0;
@@ -305,7 +314,7 @@
       // the inner moons need a short step to stay bound.
       const steps = 150;
       const dt = Math.min(Math.max(BASE_DT, targetYears / steps), MAX_STEP);
-      const trailStep = state.trails ? 0.4 / R.cam.scale : 0;
+      const trailStep = state.trails ? trailStepNow() : 0;
       // The step cap can need more steps than the frame target: allow them,
       // and let the time budget stop the work instead.
       const maxSteps = heavy ? 1200 : 400;

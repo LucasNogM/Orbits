@@ -728,6 +728,9 @@
   const PARTICLE_DT = 0.2 / 365.25;
   let particleAcc = 0;
 
+  // Trail points are spaced by the caller in AU (about 2 px apart on
+  // screen). When the trail passes the cap, drop a batch of old
+  // points at once instead of shifting the whole array on every push.
   function pushTrailAt(b, x, y, step) {
     const t = b.trail;
     if (!t) return;
@@ -737,7 +740,21 @@
       if (dx * dx + dy * dy < step * step) return;
     }
     t.push([x, y]);
-    if (t.length > 3000) t.shift();
+    if (t.length > 3000) t.splice(0, 512);
+    // Bounding box of the trail, for the draw pass: a trail whose box
+    // is off screen is skipped whole, without walking its points.
+    // The box only grows; dropping old points leaves it a bit wide,
+    // which can only lose a skip, never draw a wrong point. It is
+    // rebuilt from the first point after the trail is cleared.
+    let tb = b._tb;
+    if (!last || !tb) {
+      b._tb = [x, y, x, y];
+    } else {
+      if (x < tb[0]) tb[0] = x;
+      if (y < tb[1]) tb[1] = y;
+      if (x > tb[2]) tb[2] = x;
+      if (y > tb[3]) tb[3] = y;
+    }
   }
 
   function pushTrail(b, step) {

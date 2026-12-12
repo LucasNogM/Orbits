@@ -300,6 +300,15 @@
 
   // ---------- estado ----------
 
+  // The frame loop calls this every frame. Writing the same text
+  // again still forces a style/layout pass in the panels, so each
+  // field is only written when its text actually changed. This is
+  // part of why the left panel scroll felt slow at high zoom: the
+  // writes happened every frame while the user scrolled.
+  function setText(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
   UI.updateStats = function (analysis) {
     let massive = 0;
     let particles = 0;
@@ -307,17 +316,18 @@
       if (app.state.bodies[i].mass > 0) massive++;
       else particles++;
     }
-    $('statCount').textContent = particles ? massive + ' + ' + particles : String(massive);
+    setText($('statCount'), particles ? massive + ' + ' + particles : String(massive));
     const timeText = UI.fmtYears(app.state.simYears);
-    $('statTime').textContent = timeText;
-    $('clock').textContent = timeText;
-    $('statEnergy').textContent = analysis.count ? analysis.energy.toExponential(2) : '—';
-    $('statStatus').textContent = analysis.label;
-    $('zoomOut').textContent = Math.round(R.cam.scale) + ' px/UA';
-    $('zExag').textContent = R.exag > 1.05 ? 'height ×' + Math.round(R.exag) : '';
+    setText($('statTime'), timeText);
+    setText($('clock'), timeText);
+    setText($('statEnergy'), analysis.count ? analysis.energy.toExponential(2) : '—');
+    setText($('statStatus'), analysis.label);
+    setText($('zoomOut'), Math.round(R.cam.scale) + ' px/UA');
+    setText($('zExag'), R.exag > 1.05 ? 'height ×' + Math.round(R.exag) : '');
     const pill = $('statusPill');
-    pill.className = 'pill ' + analysis.status;
-    pill.textContent = analysis.label;
+    const pillClass = 'pill ' + analysis.status;
+    if (pill.className !== pillClass) pill.className = pillClass;
+    setText(pill, analysis.label);
   };
 
   UI.pushLog = function (text) {

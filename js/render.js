@@ -523,18 +523,53 @@
       }
       ctx.stroke();
 
-      // rastros
+      // rastros (absolute trails). Points are computed inline (no
+      // per-point object) and only drawn inside the viewport, at
+      // least 2 px from the previous drawn point. At high zoom a
+      // trail can hold thousands of points; stroking all of them
+      // cost a full frame and made pan, zoom and panel scroll lag.
+      // The first and last visible points always draw.
       if (opts && opts.trails) {
+        const cx = this.cam.cx, cy = this.cam.cy, sc = scale;
+        const hw = this.w / 2, hh = this.h / 2;
+        const vx0 = -60, vx1 = this.w + 60, vy0 = -60, vy1 = this.h + 60;
         for (let i = 0; i < bodies.length; i++) {
           const b = bodies[i];
           const t = b.trail;
           if (!t || t.length < 2) continue;
-          ctx.beginPath();
-          for (let k = 0; k < t.length; k++) {
-            const p = this.toScreen(t[k][0], t[k][1]);
-            if (k === 0) ctx.moveTo(p.x, p.y);
-            else ctx.lineTo(p.x, p.y);
+          const tb = b._tb;
+          if (tb) {
+            if ((tb[2] - cx) * sc + hw < vx0 || (tb[0] - cx) * sc + hw > vx1 ||
+                (tb[3] - cy) * sc + hh < vy0 || (tb[1] - cy) * sc + hh > vy1) continue;
           }
+          // Points far down the trail are drawn coarser: the same
+          // decimation the cap drop applies. If every other point
+          // is kept, the recent end stays smooth and the old end
+          // thins out instead of filling the path with segments the
+          // screen cannot show at this zoom.
+          let kStart = 0;
+          let kStride = 1;
+          if (t.length > 1024) {
+            kStart = 1;
+            kStride = Math.max(1, Math.floor(t.length / 1024));
+          }
+          ctx.beginPath();
+          let pen = false;
+          let lx = 0, ly = 0;
+          for (let k = kStart; k < t.length; k += kStride) {
+            const sx = (t[k][0] - cx) * sc + hw;
+            const sy = (t[k][1] - cy) * sc + hh;
+            if (sx < vx0 || sx > vx1 || sy < vy0 || sy > vy1) { pen = false; continue; }
+            const lastPt = k === t.length - 1;
+            if (pen && !lastPt) {
+              const dx = sx - lx, dy = sy - ly;
+              if (dx * dx + dy * dy < 4) continue;
+            }
+            if (!pen) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+            lx = sx; ly = sy; pen = true;
+          }
+          if (!pen) continue;
           ctx.strokeStyle = hexToRgba(b.color, 0.36);
           ctx.lineWidth = 1.2;
           ctx.stroke();
