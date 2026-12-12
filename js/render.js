@@ -251,6 +251,22 @@
     // It is redrawn each frame around the parent's current place, so it
     // travels with the parent without bending. Its shape only changes
     // when the real orbit changes. Trails stay absolute; this is only a guide.
+    // Radius inside which this body holds its own moons. Outside it a
+    // small body only looks bound because it travels near the same path
+    // as the planet. The Hill radius is the real limit.
+    hillRadius: function (bodies, f) {
+      let host = null;
+      let best = Infinity;
+      for (let i = 0; i < bodies.length; i++) {
+        const o = bodies[i];
+        if (o === f || o.mass <= f.mass * 10) continue;
+        const d = Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z);
+        if (d > 0 && d < best) { best = d; host = o; }
+      }
+      if (!host) return Infinity;
+      return best * Math.cbrt(f.mass / (3 * host.mass));
+    },
+
     // The guide of a satellite must pass through the drawn dot of that
     // satellite. Satellites are pushed out of large drawn discs on
     // screen, so the real orbit is drawn around the parent's drawn place
@@ -262,10 +278,10 @@
       const point = this.screenPos(bodies, sat);
       const drawn = Math.hypot(point.x - center.x, point.y - center.y);
       const realPx = real * this.cam.scale;
-      // An orbit smaller than a few pixels cannot be seen anyway. Scaling
-      // it up to a dot that was pushed apart would draw a fake, large
-      // circle (the inner planets in the wide view). Keep it true instead.
-      const k = real > 1e-12 && realPx >= 8 ? drawn / realPx : 1;
+      // Follow the drawn dot at every zoom. A moon pushed out of a large
+      // drawn ring needs its orbit at the drawn distance, or the orbit
+      // hides under the ring and does not touch the moon.
+      const k = real > 1e-12 ? drawn / realPx : 1;
       return { center: center, k: isFinite(k) && k > 0 ? k : 1 };
     },
 
@@ -296,7 +312,9 @@
       const ey = cy / mu - ry / r;
       const ez = cz / mu - rz / r;
       const e = Math.sqrt(ex * ex + ey * ey + ez * ez);
-      if (!(e < 1)) return;
+      // A nearly open orbit only draws a huge wandering arc across the
+      // screen. It is not a moon orbit; leave it out.
+      if (!(e < 0.98)) return;
 
       let px, py, pz;
       if (e > 1e-6) {
@@ -310,14 +328,20 @@
       const qz = ux * py - uy * px;
       const flat = Math.sqrt(Math.max(0, 1 - e * e));
 
+      // A guide far bigger than the view is only a stray arc across the
+      // screen. Leave it out; it says nothing at this zoom.
+      if (aOrb * this.cam.scale * k > 3 * Math.max(this.w, this.h)) return;
+
       ctx.save();
       ctx.setLineDash([5, 5]);
       ctx.strokeStyle = hexToRgba(sat.color, 0.5);
       ctx.lineWidth = 1;
       ctx.beginPath();
       const steps = 72;
-      for (let k = 0; k <= steps; k++) {
-        const ang = (TAU * k) / steps;
+      // The loop counter is not named k: k is the frame scale, and a
+      // shared name turned the ellipse into a spiral.
+      for (let step = 0; step <= steps; step++) {
+        const ang = (TAU * step) / steps;
         const cA = Math.cos(ang), sA = Math.sin(ang);
         const rxr = aOrb * ((cA - e) * px + flat * sA * qx);
         const ryr = aOrb * ((cA - e) * py + flat * sA * qy);
@@ -325,7 +349,7 @@
           x: center.x + rxr * this.cam.scale * k,
           y: center.y + ryr * this.cam.scale * k
         };
-        if (k === 0) ctx.moveTo(p.x, p.y);
+        if (step === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
       }
       ctx.stroke();
@@ -337,9 +361,18 @@
       const f = this.bodyById(bodies, this.followId);
       if (!f) return;
       // Orbits of the bodies bound to the followed one (its moons).
+      const hill = this.hillRadius(bodies, f);
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b === f || b.mass <= 0) continue;
+        // Only a body this one clearly holds gets a guide. Without this
+        // test the Sun and whole planets counted as "bound" to Saturn,
+        // and their relative orbits drew huge arcs across the view.
+        if (b.mass * 10 > f.mass) continue;
+        // And it must sit inside the sphere where this body's gravity
+        // wins. Outside it, a passing comet or asteroid is not a moon,
+        // even when its relative orbit is closed.
+        if (Math.hypot(b.x - f.x, b.y - f.y, b.z - f.z) >= hill) continue;
         const frame = this.guideFrame(bodies, b, f);
         this.drawOrbitGuide(ctx, b, f, frame.center, frame.k);
       }
@@ -673,9 +706,6 @@
         }
       }
 
-      // Orbit guides (dashed), only while following a body.
-      if (!opts || !opts.fast) this.drawOrbitGuides(ctx, bodies);
-
       // belt particles
       if ((!opts || opts.showBelts !== false) && !(opts && opts.fast)) {
         for (let i = 0; i < bodies.length; i++) {
@@ -776,6 +806,10 @@
       ctx.textAlign = 'center';
       ctx.fillText(barValue + ' UA', bx + barPx / 2, by - 10);
       ctx.textAlign = 'left';
+
+      // Orbit guides (dashed) go last, on top of the rings and the
+      // planet. Drawn before them, a moon orbit hid under the ring.
+      if (!opts || !opts.fast) this.drawOrbitGuides(ctx, bodies);
 
       if (!opts || !opts.fast) this.drawSide(bodies, opts);
     },
