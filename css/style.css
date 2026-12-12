@@ -310,11 +310,21 @@ output {
   position: relative;
   min-width: 0;
   overflow: hidden;
-  /* Star layer: set from JS once at init/resize (makeStars).
-     The #view canvas above it stays transparent. */
+  /* Keeps a repaint of the canvas inside the stage box. */
+  contain: paint;
+  background-color: #05070d;
+}
+
+/* Star layer: painted once by JS at init and on resize (makeStars).
+   It sits below the canvas in its own box, so a canvas repaint never
+   forces the star image to be scaled and painted again. */
+.stars {
+  position: absolute;
+  inset: 0;
   background-color: #05070d;
   background-repeat: no-repeat;
   background-size: 100% 100%;
+  pointer-events: none;
 }
 
 #view {
@@ -325,6 +335,8 @@ output {
   width: 100%;
   height: 100%;
   cursor: grab;
+  /* Own compositor layer: the canvas is uploaded on its own. */
+  will-change: transform;
 }
 
 .stage-top {

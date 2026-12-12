@@ -38,6 +38,10 @@
     sw: 0,
     sh: 0,
     dpr: 1,
+    // 1 draws at full density, 0.5 draws at half density. A drag uses
+    // half: four times fewer pixels to paint, and the style scales the
+    // canvas up so the view still fills the stage.
+    quality: 1,
     stars: null,
     exag: 1,
     userZoomed: false,
@@ -51,7 +55,10 @@
 
     init: function (viewCanvas, sideCanvas) {
       this.canvas = viewCanvas;
-      this.ctx = viewCanvas.getContext('2d');
+      // Low-latency canvas: the browser shows the frame as soon as it is
+      // ready instead of holding it for an extra compositor step. This is
+      // what keeps the view under the pointer, not seconds behind it.
+      this.ctx = viewCanvas.getContext('2d', { desynchronized: true });
       this.side = sideCanvas;
       this.sctx = sideCanvas.getContext('2d');
       this.resize();
@@ -65,9 +72,7 @@
 
       this.w = this.canvas.clientWidth;
       this.h = this.canvas.clientHeight;
-      this.canvas.width = Math.max(1, Math.round(this.w * this.dpr));
-      this.canvas.height = Math.max(1, Math.round(this.h * this.dpr));
-      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.applyBacking();
 
       this.sw = this.side.clientWidth;
       this.sh = this.side.clientHeight;
@@ -78,6 +83,23 @@
       this.makeStars();
 
       if (!this.userZoomed && this.lastBodies) this.fit(this.lastBodies);
+    },
+
+    // Size the backing store of the main canvas for the current quality.
+    applyBacking: function () {
+      if (!this.canvas) return;
+      const s = this.dpr * (this.quality || 1);
+      this.canvas.width = Math.max(1, Math.round(this.w * s));
+      this.canvas.height = Math.max(1, Math.round(this.h * s));
+      this.ctx.setTransform(s, 0, 0, s, 0, 0);
+    },
+
+    setQuality: function (q) {
+      const next = q > 0 ? q : 1;
+      if (next === this.quality) return;
+      this.quality = next;
+      if (!this.canvas || !this.w) return;
+      this.applyBacking();
     },
 
     makeStars: function () {
@@ -107,15 +129,19 @@
       // so a drag never copies the background image again: clearing
       // the canvas only erases the bodies drawn on it.
       const stage = this.canvas && this.canvas.parentElement;
-      if (stage) {
+      // Its own box below the canvas, so painting the canvas never
+      // repaints the scaled star image.
+      const layer = stage ? stage.querySelector('.stars') : null;
+      const target = layer || stage;
+      if (target) {
         try {
-          stage.style.backgroundImage = 'url(' + off.toDataURL('image/png') + ')';
+          target.style.backgroundImage = 'url(' + off.toDataURL('image/png') + ')';
         } catch (err) {
-          stage.style.backgroundImage = 'none';
+          target.style.backgroundImage = 'none';
         }
-        stage.style.backgroundColor = '#05070d';
-        stage.style.backgroundSize = '100% 100%';
-        stage.style.backgroundRepeat = 'no-repeat';
+        target.style.backgroundColor = '#05070d';
+        target.style.backgroundSize = '100% 100%';
+        target.style.backgroundRepeat = 'no-repeat';
       }
     },
 
@@ -575,7 +601,10 @@
       // trail can hold thousands of points; stroking all of them
       // cost a full frame and made pan, zoom and panel scroll lag.
       // The first and last visible points always draw.
-      if (opts && opts.trails) {
+      // A drag shows only what the pointer needs: bodies, rings and
+      // the grid. Trails, guides and labels come back on release, and
+      // the frame that brings them is a single extra draw.
+      if (opts && opts.trails && !(opts && opts.fast)) {
         const cx = this.cam.cx, cy = this.cam.cy, sc = scale;
         const hw = this.w / 2, hh = this.h / 2;
         const vx0 = -60, vx1 = this.w + 60, vy0 = -60, vy1 = this.h + 60;
@@ -645,10 +674,10 @@
       }
 
       // Orbit guides (dashed), only while following a body.
-      this.drawOrbitGuides(ctx, bodies);
+      if (!opts || !opts.fast) this.drawOrbitGuides(ctx, bodies);
 
       // belt particles
-      if (!opts || opts.showBelts !== false) {
+      if ((!opts || opts.showBelts !== false) && !(opts && opts.fast)) {
         for (let i = 0; i < bodies.length; i++) {
           const b = bodies[i];
           if (!b.particle) continue;
@@ -699,7 +728,8 @@
           ctx.setLineDash([]);
         }
 
-        if (b.label !== false || (opts && opts.selectedId === b.id) || this.cam.scale > 3000) {
+        const wantLabel = b.label !== false || (opts && opts.selectedId === b.id) || this.cam.scale > 3000;
+        if (wantLabel && !(opts && opts.fast)) {
           ctx.fillStyle = 'rgba(230,238,252,0.62)';
           ctx.fillText(b.name, p.x + reach + 6, p.y);
         }

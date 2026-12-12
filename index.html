@@ -122,6 +122,7 @@
   </aside>
 
   <main class="stage" id="stage">
+    <div class="stars" id="stars" aria-hidden="true"></div>
     <canvas id="view"></canvas>
 
     <div class="stage-top">
@@ -137,6 +138,7 @@
       <span id="clock">0 years</span>
       <span id="zoomOut">—</span>
       <span id="perf">—</span>
+      <span id="frameTime">—</span>
       <span class="hint">Drag to pan · scroll to zoom · click to select</span>
     </div>
 
@@ -229,7 +231,7 @@
   <button id="ctxCopy" type="button" role="menuitem">Copy image</button>
 </div>
 
-<script src="js/compositions.js?v=moontrail1"></script>
+<script src="js/compositions.js?v=perf2"></script>
 <script src="js/physics.js?v=dragraf1"></script>
 <script src="js/presets.js?v=dragraf1"></script>
 <script src="js/render.js?v=dragraf1"></script>

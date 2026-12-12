@@ -301,6 +301,11 @@
   // draws: the simulation step waits. At high time speed one step
   // can take most of a frame, and the drag felt it as lag.
   let draggingNow = false;
+  // Real time between screen frames. The old read-out only timed the
+  // script of one frame, which hid the cost of painting the canvas.
+  let lastFrameAt = 0;
+  const frameGaps = [];
+  let frameTicks = 0;
   let cachedAnalysis = null;
   let lastAnalysisAt = 0;
   let lastDrawKey = '';
@@ -311,6 +316,21 @@
     if (!last) last = now;
     const dtReal = Math.min((now - last) / 1000, 0.05);
     last = now;
+
+    if (lastFrameAt) {
+      frameGaps.push(now - lastFrameAt);
+      if (frameGaps.length > 48) frameGaps.shift();
+    }
+    lastFrameAt = now;
+    frameTicks++;
+    if (frameTicks >= 15) {
+      frameTicks = 0;
+      const sorted = frameGaps.slice().sort(function (a, b) { return a - b; });
+      const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+      const readout = 'frame ' + med.toFixed(1) + ' ms';
+      const el = document.getElementById('frameTime');
+      if (el && el.textContent !== readout) el.textContent = readout;
+    }
 
     const t0 = performance.now();
 
@@ -420,6 +440,8 @@
     if (e.button !== 0) return;
     dragging = true;
     draggingNow = true;
+    // Half density: the drag has four times fewer pixels to paint.
+    R.setQuality(0.5);
     movedFar = false;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -428,8 +450,6 @@
   });
 
   canvas.addEventListener('pointermove', function (e) {
-    const rect = canvas.getBoundingClientRect();
-
     if (dragging) {
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
@@ -447,6 +467,7 @@
       return;
     }
 
+    const rect = canvas.getBoundingClientRect();
     const b = R.hitTest(state.bodies, e.clientX - rect.left, e.clientY - rect.top);
     if (b) showTooltip(b, e.clientX - rect.left, e.clientY - rect.top);
     else hideTooltip();
@@ -455,6 +476,7 @@
   canvas.addEventListener('pointerup', function (e) {
     dragging = false;
     draggingNow = false;
+    R.setQuality(1);
     canvas.style.cursor = 'grab';
           if (movedFar) return;
       const rect = canvas.getBoundingClientRect();
@@ -475,6 +497,7 @@
   canvas.addEventListener('pointercancel', function () {
     dragging = false;
     draggingNow = false;
+    R.setQuality(1);
   });
 
   canvas.addEventListener('wheel', function (e) {
