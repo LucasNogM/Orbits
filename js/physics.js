@@ -521,12 +521,23 @@
       if (trailStep > 0) {
         let need = 0;
         for (let m = 0; m < list.length; m++) {
-          const st = trailStepFor(list[m], trailStep);
-          if (!(st > 0)) continue;
+          const mb = list[m];
           const sp = Math.hypot(p.vx + g.v[m][0], p.vy + g.v[m][1]);
-          if (sp > 0) need = Math.max(need, (dt * sp) / st);
+          // The drawn moon loop is a copy of the real orbit at the drawn
+          // size, so its spacing must follow the orbit too, not only the
+          // pixels. At a wide view the pixel step covers a big slice of
+          // the orbit, and the drawn loop comes out as a polygon.
+          let st = trailStepFor(mb, trailStep);
+          const per = mb.satPeriod;
+          if (per > 0 && sp > 0) {
+            const orbitStep = (sp * per) / 720;
+            if (orbitStep < st) st = orbitStep;
+          }
+          mb._trailStep = st;
+          if (!(st > 0) || sp <= 0) continue;
+          need = Math.max(need, (dt * sp) / st);
         }
-        if (need > n) n = Math.min(24, Math.ceil(need));
+        if (need > n) n = Math.min(96, Math.ceil(need));
       }
       const hh = dt / n;
 
@@ -580,7 +591,7 @@
           for (let m = 0; m < list.length; m++) {
             const mb = list[m];
             mb.trailRef = p;
-            pushTrailAt(mb, mb.x, mb.y, trailStepFor(mb, trailStep), mb.x - g.r[m][0], mb.y - g.r[m][1]);
+            pushTrailAt(mb, mb.x, mb.y, mb._trailStep, mb.x - g.r[m][0], mb.y - g.r[m][1]);
           }
         }
       }
@@ -851,7 +862,11 @@
   // by the same factor to keep the same gap on screen.
   function trailStepFor(b, step) {
     const kf = b._trailK;
-    if (kf > 1 && kf < 10) return step / kf;
+    // No upper limit on kf: a moon drawn far wider than real needs its
+    // spacing shrunk by the same factor at every zoom. A cap there made
+    // the outer moons record a few points per orbit, and their drawn
+    // loop came out as a polygon.
+    if (kf > 1 && isFinite(kf)) return step / kf;
     return step;
   }
 
