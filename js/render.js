@@ -495,7 +495,10 @@
       if (this.stars) ctx.drawImage(this.stars, 0, 0);
 
       this.lastBodies = bodies;
-      this.centerOn(bodies, false);
+      // While dragging, snap the camera to the follow target with
+      // no easing lag, so the view sticks to the pointer. The
+      // eased path elsewhere keeps the smooth center return.
+      this.centerOn(bodies, true);
       this.screenLayout(bodies);
       const scale = this.cam.scale;
 
@@ -642,6 +645,7 @@
         }
       }
 
+      if (!opts || !opts.fast) {
       // Glows after the bodies: the glow fades over empty space,
       // but bodies and rings draw opaque first, so a planet inside
       // the glow range of another body stays visible.
@@ -660,6 +664,7 @@
         ctx.beginPath();
         ctx.arc(gp.x, gp.y, greach * 1.5, 0, TAU);
         ctx.fill();
+      }
       }
 
       // barra de escala
@@ -682,7 +687,7 @@
       ctx.fillText(barValue + ' UA', bx + barPx / 2, by - 10);
       ctx.textAlign = 'left';
 
-      this.drawSide(bodies, opts);
+      if (!opts || !opts.fast) this.drawSide(bodies, opts);
     },
 
     // Shared mapping for the side view, so drawing and hit-testing agree.

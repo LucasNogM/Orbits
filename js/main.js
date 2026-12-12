@@ -364,7 +364,8 @@
       selectedId: state.selectedId,
       sideHoverId: state.sideHoverId,
       showBelts: state.showBelts,
-      showRings: state.showRings
+      showRings: state.showRings,
+      fast: draggingNow
     });
     UI.updateStats(analysis);
 
@@ -437,6 +438,16 @@
       lastX = e.clientX;
       lastY = e.clientY;
       hideTooltip();
+      // Draw in this same event, not on the next animation frame,
+      // so the view follows the pointer with no extra lag.
+      R.draw(state.bodies, {
+        trails: state.trails,
+        selectedId: state.selectedId,
+        sideHoverId: state.sideHoverId,
+        showBelts: state.showBelts,
+        showRings: state.showRings,
+        fast: true
+      });
       return;
     }
 
