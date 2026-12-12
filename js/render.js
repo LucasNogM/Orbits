@@ -102,6 +102,21 @@
         g.fill();
       }
       this.stars = off;
+      // The star field is a background layer of the stage, painted
+      // once by the browser. The canvas itself stays transparent,
+      // so a drag never copies the background image again: clearing
+      // the canvas only erases the bodies drawn on it.
+      const stage = this.canvas && this.canvas.parentElement;
+      if (stage) {
+        try {
+          stage.style.backgroundImage = 'url(' + off.toDataURL('image/png') + ')';
+        } catch (err) {
+          stage.style.backgroundImage = 'none';
+        }
+        stage.style.backgroundColor = '#05070d';
+        stage.style.backgroundSize = '100% 100%';
+        stage.style.backgroundRepeat = 'no-repeat';
+      }
     },
 
     toScreen: function (wx, wy) {
@@ -491,16 +506,11 @@
       const ctx = this.ctx;
       if (!ctx) return;
 
-      // While dragging, a plain fill replaces the star image:
-      // copying the full background image per move was the heaviest
-      // part of a drag frame. The full background returns on release.
-      if (opts && opts.fast) {
-        ctx.fillStyle = '#05070d';
-        ctx.fillRect(0, 0, this.w, this.h);
-      } else {
-        ctx.clearRect(0, 0, this.w, this.h);
-        if (this.stars) ctx.drawImage(this.stars, 0, 0);
-      }
+      // The star background lives on the stage layer behind this
+      // canvas (see makeStars). Clearing here only erases the
+      // bodies and trails drawn on the canvas; the background is
+      // never copied per frame, dragging included.
+      ctx.clearRect(0, 0, this.w, this.h);
 
       this.lastBodies = bodies;
       // While dragging, snap the camera to the follow target with

@@ -310,9 +310,15 @@ output {
   position: relative;
   min-width: 0;
   overflow: hidden;
+  /* Star layer: set from JS once at init/resize (makeStars).
+     The #view canvas above it stays transparent. */
+  background-color: #05070d;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 #view {
+  background: transparent;
   position: absolute;
   inset: 0;
   display: block;

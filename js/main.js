@@ -602,6 +602,16 @@
     out.width = source.width;
     out.height = source.height + strip;
     const g = out.getContext('2d');
+    // The on-screen canvases are transparent over a background
+    // layer, so put that background into the export first.
+    if (source === sideCanvas) {
+      g.fillStyle = '#080d16';
+      g.fillRect(0, 0, out.width, source.height);
+    } else {
+      g.fillStyle = '#05070d';
+      g.fillRect(0, 0, out.width, source.height);
+      if (R.stars) g.drawImage(R.stars, 0, 0, out.width, source.height);
+    }
     g.drawImage(source, 0, 0);
     g.fillStyle = '#05070d';
     g.fillRect(0, source.height, out.width, strip);
