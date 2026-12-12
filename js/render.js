@@ -225,7 +225,25 @@
     // It is redrawn each frame around the parent's current place, so it
     // travels with the parent without bending. Its shape only changes
     // when the real orbit changes. Trails stay absolute; this is only a guide.
-    drawOrbitGuide: function (ctx, sat, parent) {
+    // The guide of a satellite must pass through the drawn dot of that
+    // satellite. Satellites are pushed out of large drawn discs on
+    // screen, so the real orbit is drawn around the parent's drawn place
+    // and scaled by the ratio between the drawn distance and the real
+    // one. With no push the ratio is 1 and nothing changes.
+    guideFrame: function (bodies, sat, parent) {
+      const center = this.screenPos(bodies, parent);
+      const real = Math.hypot(sat.x - parent.x, sat.y - parent.y);
+      const point = this.screenPos(bodies, sat);
+      const drawn = Math.hypot(point.x - center.x, point.y - center.y);
+      const realPx = real * this.cam.scale;
+      // An orbit smaller than a few pixels cannot be seen anyway. Scaling
+      // it up to a dot that was pushed apart would draw a fake, large
+      // circle (the inner planets in the wide view). Keep it true instead.
+      const k = real > 1e-12 && realPx >= 8 ? drawn / realPx : 1;
+      return { center: center, k: isFinite(k) && k > 0 ? k : 1 };
+    },
+
+    drawOrbitGuide: function (ctx, sat, parent, center, k) {
       const rx = sat.x - parent.x, ry = sat.y - parent.y, rz = sat.z - parent.z;
       const vx = sat.vx - parent.vx, vy = sat.vy - parent.vy, vz = sat.vz - parent.vz;
       const r = Math.sqrt(rx * rx + ry * ry + rz * rz);
@@ -275,9 +293,12 @@
       for (let k = 0; k <= steps; k++) {
         const ang = (TAU * k) / steps;
         const cA = Math.cos(ang), sA = Math.sin(ang);
-        const wx = parent.x + aOrb * ((cA - e) * px + flat * sA * qx);
-        const wy = parent.y + aOrb * ((cA - e) * py + flat * sA * qy);
-        const p = this.toScreen(wx, wy);
+        const rxr = aOrb * ((cA - e) * px + flat * sA * qx);
+        const ryr = aOrb * ((cA - e) * py + flat * sA * qy);
+        const p = {
+          x: center.x + rxr * this.cam.scale * k,
+          y: center.y + ryr * this.cam.scale * k
+        };
         if (k === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
       }
@@ -293,7 +314,8 @@
       for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         if (b === f || b.mass <= 0) continue;
-        this.drawOrbitGuide(ctx, b, f);
+        const frame = this.guideFrame(bodies, b, f);
+        this.drawOrbitGuide(ctx, b, f, frame.center, frame.k);
       }
       // And the followed body's own orbit around its heavier neighbor.
       let parent = null;
@@ -304,7 +326,10 @@
         const d = Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z);
         if (d < best) { best = d; parent = o; }
       }
-      if (parent) this.drawOrbitGuide(ctx, f, parent);
+      if (parent) {
+        const frame = this.guideFrame(bodies, f, parent);
+        this.drawOrbitGuide(ctx, f, parent, frame.center, frame.k);
+      }
     },
 
     pan: function (dxPx, dyPx) {
@@ -558,10 +583,27 @@
           const b = bodies[i];
           const t = b.trail;
           if (!t || t.length < 2) continue;
+          // A moon's trail is stored around its planet, so it is drawn
+          // from the planet's drawn place. Every other trail is stored in
+          // world coordinates. ox and oy turn a stored point into screen
+          // pixels: sx = point * scale + ox.
+          let ox = -cx * sc + hw;
+          let oy = -cy * sc + hh;
+          let fk = 1;
+          if (b.trailRel) {
+            const hostBody = b.trailParent || b.satParent;
+            if (!hostBody || !this._layout || !this._layout[hostBody.id]) continue;
+            // Same frame as the guide and the drawn dot: around the
+            // parent's drawn place, scaled like the dot was pushed out.
+            const fr = this.guideFrame(bodies, b, hostBody);
+            ox = fr.center.x;
+            oy = fr.center.y;
+            fk = fr.k;
+          }
           const tb = b._tb;
           if (tb) {
-            if ((tb[2] - cx) * sc + hw < vx0 || (tb[0] - cx) * sc + hw > vx1 ||
-                (tb[3] - cy) * sc + hh < vy0 || (tb[1] - cy) * sc + hh > vy1) continue;
+            if (tb[2] * sc * fk + ox < vx0 || tb[0] * sc * fk + ox > vx1 ||
+                tb[3] * sc * fk + oy < vy0 || tb[1] * sc * fk + oy > vy1) continue;
           }
           // Long trails are drawn coarser, but only when they are
           // big on screen. A trail that spans thousands of pixels
@@ -573,7 +615,7 @@
           let kStride = 1;
           let trailPx = 0;
           if (tb) {
-            trailPx = Math.max((tb[2] - tb[0]) * sc, (tb[3] - tb[1]) * sc);
+            trailPx = Math.max((tb[2] - tb[0]) * sc, (tb[3] - tb[1]) * sc) * fk;
           }
           if (t.length > 512 && (trailPx > 600 || !tb)) {
             kStart = 1;
@@ -583,8 +625,8 @@
           let pen = false;
           let lx = 0, ly = 0;
           for (let k = kStart; k < t.length; k += kStride) {
-            const sx = (t[k][0] - cx) * sc + hw;
-            const sy = (t[k][1] - cy) * sc + hh;
+            const sx = t[k][0] * sc * fk + ox;
+            const sy = t[k][1] * sc * fk + oy;
             if (sx < vx0 || sx > vx1 || sy < vy0 || sy > vy1) { pen = false; continue; }
             const lastPt = k === t.length - 1;
             if (pen && !lastPt) {
