@@ -513,7 +513,21 @@
       let h = Infinity;
       for (let m = 0; m < list.length; m++) h = Math.min(h, list[m].satPeriod / 32);
       if (!(h > 0) || !isFinite(h)) h = dt;
-      const n = Math.max(1, Math.ceil(dt / h));
+      let n = Math.max(1, Math.ceil(dt / h));
+      // A moon trail is drawn at a widened orbit, so the point spacing
+      // must be finer in the world than the plain two pixels. The step
+      // alone cannot deliver that: the moon loop takes the smaller
+      // substeps it needs, or the drawn loop comes out as a polygon.
+      if (trailStep > 0) {
+        let need = 0;
+        for (let m = 0; m < list.length; m++) {
+          const st = trailStepFor(list[m], trailStep);
+          if (!(st > 0)) continue;
+          const sp = Math.hypot(p.vx + g.v[m][0], p.vy + g.v[m][1]);
+          if (sp > 0) need = Math.max(need, (dt * sp) / st);
+        }
+        if (need > n) n = Math.min(24, Math.ceil(need));
+      }
       const hh = dt / n;
 
       const softM = [];
@@ -777,7 +791,9 @@
   // Nearest body heavier than this one by ten times or more. A moon
   // gets its planet, a planet gets the Sun, and the heaviest body gets
   // none. The trail uses it to reload the orbit at the drawn size.
-  function trailHostOf(list, b) {
+  // Nearest body heavier by ten times or more, in one level only. It
+  // sizes the Hill sphere of a candidate host.
+  function heavierNear(list, b) {
     let host = null;
     let best = Infinity;
     for (let i = 0; i < list.length; i++) {
@@ -786,7 +802,36 @@
       const d = Math.hypot(o.x - b.x, o.y - b.y, o.z - b.z);
       if (d > 0 && d < best) { best = d; host = o; }
     }
-    return host;
+    return { host: host, d: best };
+  }
+
+  // The body a smaller one belongs to: the one whose Hill sphere holds
+  // it, not simply the nearest heavy body. Near Saturn, Titan is twice
+  // closer to Iapetus than Saturn is, but Iapetus sits far outside the
+  // tiny Hill sphere of Titan. Picking Titan would tie a moon of Saturn
+  // to another moon, and its drawn place would jump as Titan moved.
+  function trailHostOf(list, b) {
+    let best = null;
+    let bestScore = Infinity;
+    let nearest = null;
+    let nearD = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      if (o === b || !(o.mass > b.mass * 10)) continue;
+      const d = Math.hypot(o.x - b.x, o.y - b.y, o.z - b.z);
+      if (!(d > 0)) continue;
+      if (d < nearD) { nearD = d; nearest = o; }
+      const up = heavierNear(list, o);
+      // A body with nothing heavier than itself gets no Hill limit: it is
+      // only the last resort, so its score must lose to any real host.
+      if (!up.host) continue;
+      const hill = up.d * Math.cbrt(o.mass / (3 * up.host.mass));
+      if (!(hill > 0)) continue;
+      const score = d / hill;
+      if (score < bestScore) { bestScore = score; best = o; }
+    }
+    if (best && bestScore <= 1) return best;
+    return nearest;
   }
 
   // Host of each body, worked out once per step instead of once per
@@ -900,6 +945,7 @@
     totalEnergy: totalEnergy,
     analyze: analyze,
     simulate: simulate,
+    trailHostOf: trailHostOf,
     radiusFromMass: radiusFromMass,
     massFromRadius: massFromRadius
   };

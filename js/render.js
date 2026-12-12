@@ -446,6 +446,21 @@
     // is the same rule for every pair, at every zoom. screenPos is
     // the single source for the top view: bodies, rings, glows, hit
     // tests, trails and orbit guides all use it.
+    // Semi-major axis (AU) of b around host, from the relative state.
+    // The drawn orbit of a moon uses it instead of the current distance:
+    // the axis hardly changes, so the drawn moon and its trail do not
+    // breathe as the moon runs along an eccentric orbit.
+    orbitAxis: function (b, host) {
+      const rx = b.x - host.x, ry = b.y - host.y, rz = b.z - host.z;
+      const vx = b.vx - host.vx, vy = b.vy - host.vy, vz = b.vz - host.vz;
+      const r = Math.sqrt(rx * rx + ry * ry + rz * rz);
+      if (!(r > 1e-12)) return 0;
+      const mu = P.G * (host.mass + b.mass);
+      const eps = 0.5 * (vx * vx + vy * vy + vz * vz) - mu / r;
+      if (eps < -1e-12) return -mu / (2 * eps);
+      return r;
+    },
+
     screenLayout: function (bodies) {
       const items = [];
       this._layoutKey = bodies;
@@ -467,10 +482,71 @@
         const flat = Math.abs(Math.cos(((ring.tilt || 0) * Math.PI) / 180));
         it.ringRy = Math.max(it.ringRx * flat, 0.6);
       }
+      // A moon system is drawn on its own radial scale. Each moon keeps
+      // its real direction and gets a drawn distance from its semi-major
+      // axis, compressed by a square root, so the moons stay apart and
+      // the innermost one clears the drawn planet and its ring. The pair
+      // pass below never moves a moon, so its drawn distance cannot jump
+      // from one frame to the next: the moon and its trail stay still.
+      let heaviest = null;
+      const byBody = new Map();
+      for (let i = 0; i < items.length; i++) {
+        if (!heaviest || items[i].body.mass > heaviest.body.mass) heaviest = items[i];
+        byBody.set(items[i].body, items[i]);
+      }
+      const heaviestBody = heaviest ? heaviest.body : null;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        // Same host rule as the trail: the body whose Hill sphere holds
+        // this one. The heaviest body is the centre of the world, not a
+        // host of moons: its planets keep the plain pair layout.
+        const hb = P.trailHostOf(bodies, it.body);
+        it.host = hb && hb !== heaviestBody ? (byBody.get(hb) || null) : null;
+      }
+      const groups = new Map();
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!it.host) continue;
+        const list = groups.get(it.host);
+        if (list) list.push(it);
+        else groups.set(it.host, [it]);
+      }
+      Renderer._satMem = Renderer._satMem || {};
+      groups.forEach(function (list, host) {
+        let obs = Math.max(host.r, host.ringRx, host.ringRy) + 3;
+        let aMin = Infinity;
+        let rMax = 1;
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].r > rMax) rMax = list[i].r;
+          const a = Renderer.orbitAxis(list[i].body, host.body) * Renderer.cam.scale;
+          if (a > 0 && a < aMin) aMin = a;
+        }
+        obs += rMax;
+        if (!(aMin > 0) || !isFinite(aMin)) aMin = obs;
+        // The drawn size of a moon system is remembered. A small drift of
+        // the inner orbit would otherwise rescale every moon of the host
+        // on every frame, and the drawn moons and their trails would
+        // breathe. Only a real change (a zoom, an edit) updates it.
+        const mem = Renderer._satMem[host.body.id];
+        if (mem && Math.abs(aMin / mem.aMin - 1) < 0.15 && Math.abs(obs / mem.obs - 1) < 0.1) {
+          obs = mem.obs;
+          aMin = mem.aMin;
+        } else {
+          Renderer._satMem[host.body.id] = { obs: obs, aMin: aMin };
+        }
+        for (let i = 0; i < list.length; i++) {
+          const a = Renderer.orbitAxis(list[i].body, host.body) * Renderer.cam.scale;
+          const ratio = a > 0 ? a / aMin : 1;
+          list[i].satD = obs * Math.sqrt(Math.max(1, ratio));
+        }
+      });
+
       items.sort(function (a, c) { return c.r - a.r; });
       const placed = [];
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        // A moon is placed after its host (see below), not pushed here.
+        if (it.satD) continue;
         let guard = 0;
         let moved = true;
         while (moved && guard < 64) {
@@ -478,6 +554,7 @@
           moved = false;
           for (let j = 0; j < placed.length; j++) {
             const o = placed[j];
+            if (o.satD) continue;
             let ux = it.x - o.x;
             let uy = it.y - o.y;
             let d = Math.hypot(ux, uy);
@@ -504,6 +581,34 @@
         it.dy = it.y - this.toScreen(it.body.x, it.body.y).y;
         placed.push(it);
       }
+
+      // Place every moon around its host's drawn place, in its own real
+      // direction, at the drawn distance worked out above.
+      const placedByBody = new Map();
+      for (let i = 0; i < placed.length; i++) placedByBody.set(placed[i].body, placed[i]);
+      groups.forEach(function (list, host) {
+        const h = placedByBody.get(host.body) || host;
+        for (let i = 0; i < list.length; i++) {
+          const it = list[i];
+          let ux = it.x - host.x;
+          let uy = it.y - host.y;
+          const d = Math.hypot(ux, uy);
+          if (d < 1e-9) { ux = 1; uy = 0; } else { ux /= d; uy /= d; }
+          // The drawn distance keeps the real ratio between the current
+          // distance and the axis, so the drawn orbit is a scaled copy of
+          // the real one. The scale is then the same at every moment, and
+          // the moon trail stays exactly where the moon went.
+          const relR = Math.hypot(it.body.x - host.body.x, it.body.y - host.body.y, it.body.z - host.body.z);
+          const a = Renderer.orbitAxis(it.body, host.body);
+          const scale = a > 0 && relR > 0 ? relR / a : 1;
+          const dist = it.satD * scale;
+          it.x = h.x + ux * dist;
+          it.y = h.y + uy * dist;
+          it.dx = it.x - Renderer.toScreen(it.body.x, it.body.y).x;
+          it.dy = it.y - Renderer.toScreen(it.body.x, it.body.y).y;
+          placed.push(it);
+        }
+      });
       this._layout = {};
       for (let i = 0; i < placed.length; i++) {
         this._layout[placed[i].body.id] = placed[i];
