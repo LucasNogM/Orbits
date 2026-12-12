@@ -377,6 +377,7 @@
   }
 
   canvas.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
     dragging = true;
     movedFar = false;
     lastX = e.clientX;
@@ -483,6 +484,132 @@
     const rect = sideCanvas.getBoundingClientRect();
     const b = R.sideHitTest(state.bodies, e.clientX - rect.left, e.clientY - rect.top);
     if (b) app.select(b.id);
+  });
+
+  // ---------- canvas image menu ----------
+
+  const canvasMenu = document.getElementById('canvasMenu');
+  const ctxSave = document.getElementById('ctxSave');
+  const ctxCopy = document.getElementById('ctxCopy');
+  let menuCanvas = null;
+
+  function hideCanvasMenu() {
+    canvasMenu.classList.add('hidden');
+    menuCanvas = null;
+  }
+
+  function showCanvasMenu(e, target) {
+    e.preventDefault();
+    menuCanvas = target;
+    canvasMenu.classList.remove('hidden');
+    const bw = canvasMenu.offsetWidth;
+    const bh = canvasMenu.offsetHeight;
+    let x = Math.min(e.clientX, window.innerWidth - bw - 8);
+    let y = Math.min(e.clientY, window.innerHeight - bh - 8);
+    canvasMenu.style.left = Math.max(8, x) + 'px';
+    canvasMenu.style.top = Math.max(8, y) + 'px';
+    ctxSave.focus({ preventScroll: true });
+  }
+
+  canvas.addEventListener('contextmenu', function (e) { showCanvasMenu(e, canvas); });
+  sideCanvas.addEventListener('contextmenu', function (e) { showCanvasMenu(e, sideCanvas); });
+
+  document.addEventListener('pointerdown', function (e) {
+    if (!canvasMenu.contains(e.target)) hideCanvasMenu();
+  }, true);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') hideCanvasMenu();
+  });
+
+  window.addEventListener('resize', hideCanvasMenu);
+
+  // Export the canvas as it is on screen, with a credit strip added
+  // at the bottom. The strip only grows the image; the saved view is
+  // the canvas itself, pixel for pixel.
+  function buildExportCanvas(source) {
+    R.draw(state.bodies, {
+      trails: state.trails,
+      selectedId: state.selectedId,
+      sideHoverId: state.sideHoverId,
+      showBelts: state.showBelts,
+      showRings: state.showRings
+    });
+    const dpr = source.clientWidth ? source.width / source.clientWidth : 1;
+    const stripCss = Math.min(40, Math.max(24, (source.height / dpr) * 0.04));
+    const strip = Math.round(stripCss * dpr);
+    const out = document.createElement('canvas');
+    out.width = source.width;
+    out.height = source.height + strip;
+    const g = out.getContext('2d');
+    g.drawImage(source, 0, 0);
+    g.fillStyle = '#05070d';
+    g.fillRect(0, source.height, out.width, strip);
+    g.fillStyle = '#1e2a3d';
+    g.fillRect(0, source.height, out.width, Math.max(1, Math.round(dpr)));
+    const credit = 'Orbits \u2014 gravity simulator \u00b7 https://lucasnogm.github.io/Orbits/';
+    const pad = Math.round(14 * dpr);
+    let fontPx = strip * 0.42;
+    g.font = fontPx + 'px "Segoe UI", system-ui, sans-serif';
+    const tw = g.measureText(credit).width;
+    const maxW = out.width - pad * 2;
+    if (tw > maxW) {
+      fontPx *= maxW / tw;
+      g.font = fontPx + 'px "Segoe UI", system-ui, sans-serif';
+    }
+    g.fillStyle = '#7d8ba3';
+    g.textBaseline = 'middle';
+    g.fillText(credit, pad, source.height + strip / 2);
+    return out;
+  }
+
+  function exportBlob(source) {
+    const out = buildExportCanvas(source);
+    return new Promise(function (resolve, reject) {
+      out.toBlob(function (b) {
+        if (b) resolve(b);
+        else reject(new Error('Could not create the image'));
+      }, 'image/png');
+    });
+  }
+
+  ctxSave.addEventListener('click', async function () {
+    const source = menuCanvas;
+    hideCanvasMenu();
+    if (!source) return;
+    try {
+      const blob = await exportBlob(source);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = source === sideCanvas ? 'orbits-side-view.png' : 'orbits.png';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (err) {
+      UI.pushLog('Could not save image: ' + err.message);
+    }
+  });
+
+  ctxCopy.addEventListener('click', async function () {
+    const source = menuCanvas;
+    hideCanvasMenu();
+    if (!source) return;
+    try {
+      if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+        throw new Error('Clipboard image is not available in this browser');
+      }
+      const blob = await exportBlob(source);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      UI.pushLog('Image copied to clipboard');
+    } catch (err) {
+      UI.pushLog('Could not copy image: ' + err.message);
+    }
+  });
+
+  canvasMenu.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') hideCanvasMenu();
   });
 
   document.getElementById('btnFit').addEventListener('click', function () {
