@@ -491,8 +491,16 @@
       const ctx = this.ctx;
       if (!ctx) return;
 
-      ctx.clearRect(0, 0, this.w, this.h);
-      if (this.stars) ctx.drawImage(this.stars, 0, 0);
+      // While dragging, a plain fill replaces the star image:
+      // copying the full background image per move was the heaviest
+      // part of a drag frame. The full background returns on release.
+      if (opts && opts.fast) {
+        ctx.fillStyle = '#05070d';
+        ctx.fillRect(0, 0, this.w, this.h);
+      } else {
+        ctx.clearRect(0, 0, this.w, this.h);
+        if (this.stars) ctx.drawImage(this.stars, 0, 0);
+      }
 
       this.lastBodies = bodies;
       // While dragging, snap the camera to the follow target with
