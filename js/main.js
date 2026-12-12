@@ -514,8 +514,11 @@
   canvas.addEventListener('contextmenu', function (e) { showCanvasMenu(e, canvas); });
   sideCanvas.addEventListener('contextmenu', function (e) { showCanvasMenu(e, sideCanvas); });
 
+  // Outside clicks close the menu. Only the left button counts here:
+  // the right button press that opens the menu would otherwise close
+  // it again in the same gesture.
   document.addEventListener('pointerdown', function (e) {
-    if (!canvasMenu.contains(e.target)) hideCanvasMenu();
+    if (e.button === 0 && !canvasMenu.contains(e.target)) hideCanvasMenu();
   }, true);
 
   document.addEventListener('keydown', function (e) {
