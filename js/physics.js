@@ -558,11 +558,15 @@
           a0[0] = a1[0]; a0[1] = a1[1]; a0[2] = a1[2];
         }
         if (trailStep > 0) {
-          // Trails are world paths: a moon's trail shows where the moon
-          // went around the Sun. Its path around the planet is the
-          // orbit guide, so the trail must not repeat the guide.
+          // Trails are world paths, and each moon point also keeps the
+          // parent place of that moment. The draw pass needs it: the
+          // planet disc pushes the drawn moon dot outward, so the trail
+          // must widen the moon's own orbit by the same factor or the
+          // line ends at the planet instead of the moon.
           for (let m = 0; m < list.length; m++) {
-            pushTrail(list[m], trailStep);
+            const mb = list[m];
+            mb.trailRef = p;
+            pushTrailAt(mb, mb.x, mb.y, trailStepFor(mb, trailStep), mb.x - g.r[m][0], mb.y - g.r[m][1]);
           }
         }
       }
@@ -736,7 +740,10 @@
   // Trail points are spaced by the caller in AU (about 2 px apart on
   // screen). When the trail passes the cap, drop a batch of old
   // points at once instead of shifting the whole array on every push.
-  function pushTrailAt(b, x, y, step) {
+  // px and py, when given, are the parent place at that moment. They
+  // stay with the point, so the draw pass can rebuild the moon orbit
+  // at the drawn size of the pushed-apart layout.
+  function pushTrailAt(b, x, y, step, px, py) {
     const t = b.trail;
     if (!t) return;
     const last = t[t.length - 1];
@@ -744,7 +751,8 @@
       const dx = x - last[0], dy = y - last[1];
       if (dx * dx + dy * dy < step * step) return;
     }
-    t.push([x, y]);
+    if (px === undefined) t.push([x, y]);
+    else t.push([x, y, px, py]);
     if (t.length > 3000) t.splice(0, 512);
     // Bounding box of the trail, for the draw pass: a trail whose box
     // is off screen is skipped whole, without walking its points.
@@ -766,6 +774,42 @@
     pushTrailAt(b, b.x, b.y, step);
   }
 
+  // Nearest body heavier than this one by ten times or more. A moon
+  // gets its planet, a planet gets the Sun, and the heaviest body gets
+  // none. The trail uses it to reload the orbit at the drawn size.
+  function trailHostOf(list, b) {
+    let host = null;
+    let best = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      if (o === b || !(o.mass > b.mass * 10)) continue;
+      const d = Math.hypot(o.x - b.x, o.y - b.y, o.z - b.z);
+      if (d > 0 && d < best) { best = d; host = o; }
+    }
+    return host;
+  }
+
+  // Host of each body, worked out once per step instead of once per
+  // trail point: the choice does not change inside one step.
+  function trailHosts(bodies) {
+    const out = new Map();
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (!(b.mass > 0) || !b.trail) continue;
+      out.set(b, trailHostOf(bodies, b));
+    }
+    return out;
+  }
+
+  // Point spacing for a trail, in AU. The moon orbit is drawn wider
+  // than real when the planet pushes the dot out, so the step shrinks
+  // by the same factor to keep the same gap on screen.
+  function trailStepFor(b, step) {
+    const kf = b._trailK;
+    if (kf > 1 && kf < 10) return step / kf;
+    return step;
+  }
+
   function simulate(bodies, targetYears, baseDtYears, maxSteps, maxMs, trailStep) {
     let simulated = 0;
     let stepsDone = 0;
@@ -777,6 +821,7 @@
 
     assignSatellites(bodies, baseDtYears);
     let coarse = coarseSet(bodies);
+    let hosts = trailHosts(bodies);
 
     while (simulated < targetYears && stepsDone < maxSteps && bodies.length > 0) {
       if (stepsDone % 4 === 0) dt = chooseDt(bodies, baseDtYears);
@@ -793,13 +838,17 @@
       if (result.length) {
         assignSatellites(bodies, baseDtYears);
         coarse = coarseSet(bodies);
+        hosts = trailHosts(bodies);
       }
 
       if (trailStep > 0) {
         for (let i = 0; i < bodies.length; i++) {
           const b = bodies[i];
           if (!(b.mass > 0) || b.satellite) continue;
-          pushTrail(b, trailStep);
+          const host = hosts.get(b);
+          b.trailRef = host || null;
+          if (host) pushTrailAt(b, b.x, b.y, trailStepFor(b, trailStep), host.x, host.y);
+          else pushTrail(b, trailStep);
         }
       }
 

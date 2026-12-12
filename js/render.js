@@ -641,16 +641,44 @@
         const cx = this.cam.cx, cy = this.cam.cy, sc = scale;
         const hw = this.w / 2, hh = this.h / 2;
         const vx0 = -60, vx1 = this.w + 60, vy0 = -60, vy1 = this.h + 60;
+        const ox = -cx * sc + hw;
+        const oy = -cy * sc + hh;
         for (let i = 0; i < bodies.length; i++) {
           const b = bodies[i];
           const t = b.trail;
           if (!t || t.length < 2) continue;
-          // Trails are world paths. ox and oy turn a stored point into
-          // screen pixels: sx = point * scale + ox.
-          const ox = -cx * sc + hw;
-          const oy = -cy * sc + hh;
+          const endPt = t[t.length - 1];
+          // A moon point keeps the parent place of its moment. The
+          // drawn moon dot sits further out than the real one when the
+          // planet disc pushes it (see guideFrame), so the moon's own
+          // orbit in the trail takes the same factor kf. Without it the
+          // line stops at the planet, not at the moon. kf is 1 for a
+          // body with no push, and the trail is then plain world path.
+          const ref = b.trailRef;
+          let kf = 1, pdx = 0, pdy = 0;
+          const isRef = !!(ref && endPt.length >= 4);
+          if (isRef) {
+            const pp = this.screenPos(bodies, ref);
+            pdx = pp.x - (ref.x * sc + ox);
+            pdy = pp.y - (ref.y * sc + oy);
+            const real = Math.hypot(b.x - ref.x, b.y - ref.y);
+            const realPx = real * sc;
+            if (realPx > 1e-9) {
+              const point = this.screenPos(bodies, b);
+              const drawn = Math.hypot(point.x - pp.x, point.y - pp.y);
+              const v = drawn / realPx;
+              if (isFinite(v) && v > 0) kf = v;
+            }
+            b._trailK = kf;
+          }
+          // Only a widened moon trail needs special care. With no push
+          // the mapping is the plain world path, and the usual cull and
+          // stride still apply.
+          const scaled = isRef && kf > 1.05;
           const tb = b._tb;
-          if (tb) {
+          // The box covers the real path, which is smaller than the
+          // drawn one for a moon; skip the cull there.
+          if (tb && !scaled) {
             if (tb[2] * sc + ox < vx0 || tb[0] * sc + ox > vx1 ||
                 tb[3] * sc + oy < vy0 || tb[1] * sc + oy > vy1) continue;
           }
@@ -666,7 +694,10 @@
           if (tb) {
             trailPx = Math.max((tb[2] - tb[0]) * sc, (tb[3] - tb[1]) * sc);
           }
-          if (t.length > 512 && (trailPx > 600 || !tb)) {
+          // A moon trail is left whole: its box covers the planet travel,
+          // not the small orbit, so the box size says nothing about the
+          // drawn loop. A stride there turned each ring into a polygon.
+          if (!scaled && t.length > 512 && (trailPx > 600 || !tb)) {
             kStart = 1;
             kStride = Math.max(1, Math.ceil(t.length / 512));
           }
@@ -674,8 +705,15 @@
           let pen = false;
           let lx = 0, ly = 0;
           for (let k = kStart; k < t.length; k += kStride) {
-            const sx = t[k][0] * sc + ox;
-            const sy = t[k][1] * sc + oy;
+            const pt = t[k];
+            let sx, sy;
+            if (isRef && pt.length >= 4) {
+              sx = pt[2] * sc + ox + pdx + (pt[0] - pt[2]) * sc * kf;
+              sy = pt[3] * sc + oy + pdy + (pt[1] - pt[3]) * sc * kf;
+            } else {
+              sx = pt[0] * sc + ox;
+              sy = pt[1] * sc + oy;
+            }
             if (sx < vx0 || sx > vx1 || sy < vy0 || sy > vy1) { pen = false; continue; }
             const lastPt = k === t.length - 1;
             if (pen && !lastPt) {
