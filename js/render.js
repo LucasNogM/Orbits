@@ -645,27 +645,14 @@
           const b = bodies[i];
           const t = b.trail;
           if (!t || t.length < 2) continue;
-          // A moon's trail is stored around its planet, so it is drawn
-          // from the planet's drawn place. Every other trail is stored in
-          // world coordinates. ox and oy turn a stored point into screen
-          // pixels: sx = point * scale + ox.
-          let ox = -cx * sc + hw;
-          let oy = -cy * sc + hh;
-          let fk = 1;
-          if (b.trailRel) {
-            const hostBody = b.trailParent || b.satParent;
-            if (!hostBody || !this._layout || !this._layout[hostBody.id]) continue;
-            // Same frame as the guide and the drawn dot: around the
-            // parent's drawn place, scaled like the dot was pushed out.
-            const fr = this.guideFrame(bodies, b, hostBody);
-            ox = fr.center.x;
-            oy = fr.center.y;
-            fk = fr.k;
-          }
+          // Trails are world paths. ox and oy turn a stored point into
+          // screen pixels: sx = point * scale + ox.
+          const ox = -cx * sc + hw;
+          const oy = -cy * sc + hh;
           const tb = b._tb;
           if (tb) {
-            if (tb[2] * sc * fk + ox < vx0 || tb[0] * sc * fk + ox > vx1 ||
-                tb[3] * sc * fk + oy < vy0 || tb[1] * sc * fk + oy > vy1) continue;
+            if (tb[2] * sc + ox < vx0 || tb[0] * sc + ox > vx1 ||
+                tb[3] * sc + oy < vy0 || tb[1] * sc + oy > vy1) continue;
           }
           // Long trails are drawn coarser, but only when they are
           // big on screen. A trail that spans thousands of pixels
@@ -677,7 +664,7 @@
           let kStride = 1;
           let trailPx = 0;
           if (tb) {
-            trailPx = Math.max((tb[2] - tb[0]) * sc, (tb[3] - tb[1]) * sc) * fk;
+            trailPx = Math.max((tb[2] - tb[0]) * sc, (tb[3] - tb[1]) * sc);
           }
           if (t.length > 512 && (trailPx > 600 || !tb)) {
             kStart = 1;
@@ -687,8 +674,8 @@
           let pen = false;
           let lx = 0, ly = 0;
           for (let k = kStart; k < t.length; k += kStride) {
-            const sx = t[k][0] * sc * fk + ox;
-            const sy = t[k][1] * sc * fk + oy;
+            const sx = t[k][0] * sc + ox;
+            const sy = t[k][1] * sc + oy;
             if (sx < vx0 || sx > vx1 || sy < vy0 || sy > vy1) { pen = false; continue; }
             const lastPt = k === t.length - 1;
             if (pen && !lastPt) {

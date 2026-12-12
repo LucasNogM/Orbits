@@ -558,12 +558,11 @@
           a0[0] = a1[0]; a0[1] = a1[1]; a0[2] = a1[2];
         }
         if (trailStep > 0) {
-          // A moon writes its trail around the planet. The planet's own
-          // travel would otherwise turn the moon's loop into a long
-          // sweep across the screen at high zoom.
+          // Trails are world paths: a moon's trail shows where the moon
+          // went around the Sun. Its path around the planet is the
+          // orbit guide, so the trail must not repeat the guide.
           for (let m = 0; m < list.length; m++) {
-            list[m].trailParent = p;
-            pushTrailAt(list[m], g.r[m][0], g.r[m][1], trailStep, true);
+            pushTrail(list[m], trailStep);
           }
         }
       }
@@ -737,18 +736,9 @@
   // Trail points are spaced by the caller in AU (about 2 px apart on
   // screen). When the trail passes the cap, drop a batch of old
   // points at once instead of shifting the whole array on every push.
-  function pushTrailAt(b, x, y, step, rel) {
+  function pushTrailAt(b, x, y, step) {
     const t = b.trail;
     if (!t) return;
-    // All points of one trail must stay in the same frame. A moon writes
-    // points around its planet, other bodies write world points. When a
-    // body changes frame, drop the old points instead of mixing frames.
-    const relFrame = rel === true;
-    if (b.trailRel !== relFrame) {
-      t.length = 0;
-      b._tb = null;
-      b.trailRel = relFrame;
-    }
     const last = t[t.length - 1];
     if (last) {
       const dx = x - last[0], dy = y - last[1];
@@ -776,33 +766,6 @@
     pushTrailAt(b, b.x, b.y, step);
   }
 
-  // A body bound to a clearly heavier neighbor records its trail around
-  // that neighbor. The planet's own travel across the sky would otherwise
-  // turn the moon's loop into a long sweep at high zoom. Same test as the
-  // one that decides if a body is a moon at all: nearest much heavier
-  // neighbor with a bound (closed) orbit.
-  function trailParentOf(bodies, b) {
-    let parent = null;
-    let best = Infinity;
-    for (let j = 0; j < bodies.length; j++) {
-      const o = bodies[j];
-      if (o === b || o.mass <= b.mass * 10) continue;
-      const d = distance(b, o);
-      if (!(d > 0) || d >= best) continue;
-      // The nearest heavier body may be a moon, not the planet: the
-      // orbit around it can be open. Test the candidate itself and keep
-      // the nearest one that really holds this body.
-      const dvx = b.vx - o.vx, dvy = b.vy - o.vy, dvz = b.vz - o.vz;
-      const v2 = dvx * dvx + dvy * dvy + dvz * dvz;
-      const mu = G * (o.mass + b.mass);
-      const aOrb = 1 / (2 / d - v2 / mu);
-      if (!(aOrb > 0) || !isFinite(aOrb)) continue;
-      best = d;
-      parent = o;
-    }
-    return parent;
-  }
-
   function simulate(bodies, targetYears, baseDtYears, maxSteps, maxMs, trailStep) {
     let simulated = 0;
     let stepsDone = 0;
@@ -814,18 +777,6 @@
 
     assignSatellites(bodies, baseDtYears);
     let coarse = coarseSet(bodies);
-
-    // Trail frame per body, fixed for this call. Cheap: one pass over the
-    // heavier neighbors of every body.
-    const trailParents = new Map();
-    if (trailStep > 0) {
-      for (let i = 0; i < bodies.length; i++) {
-        const b = bodies[i];
-        if (b.mass <= 0 || b.satellite) continue;
-        const p = trailParentOf(bodies, b);
-        if (p) trailParents.set(b, p);
-      }
-    }
 
     while (simulated < targetYears && stepsDone < maxSteps && bodies.length > 0) {
       if (stepsDone % 4 === 0) dt = chooseDt(bodies, baseDtYears);
@@ -848,14 +799,7 @@
         for (let i = 0; i < bodies.length; i++) {
           const b = bodies[i];
           if (!(b.mass > 0) || b.satellite) continue;
-          const p = trailParents.get(b);
-          if (p) {
-            b.trailParent = p;
-            pushTrailAt(b, b.x - p.x, b.y - p.y, trailStep, true);
-          } else {
-            b.trailParent = null;
-            pushTrail(b, trailStep);
-          }
+          pushTrail(b, trailStep);
         }
       }
 
