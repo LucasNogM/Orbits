@@ -297,6 +297,13 @@
   let last = 0;
   let perfSum = 0;
   let perfN = 0;
+  // True while the user drags the canvas. A drag frame only pans and
+  // draws: the simulation step waits. At high time speed one step
+  // can take most of a frame, and the drag felt it as lag.
+  let draggingNow = false;
+  let cachedAnalysis = null;
+  let lastAnalysisAt = 0;
+  let lastDrawKey = '';
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -307,7 +314,7 @@
 
     const t0 = performance.now();
 
-    if (state.running && state.bodies.length > 0) {
+    if (state.running && !draggingNow && state.bodies.length > 0) {
       const targetYears = (dtReal * state.speedDays) / 365.25;
       const heavy = state.bodies.length > 200;
       // Keep the step count bounded, but never let the step get too long:
@@ -323,11 +330,34 @@
       handleEvents(result.events);
     }
 
-    const analysis = P.analyze(state.bodies);
-    if (analysis.status === 'single' && state.merged) {
-      analysis.status = 'collapsed';
-      analysis.label = 'Collapsed: one body left';
+    // The status read-out does not need a fresh pass every frame.
+    // Reuse the last one for up to 200 ms; edits and merges show up
+    // on the next pass. This keeps panel scroll free of a full
+    // O(n^2) scan on every frame while the user only moves the view.
+    if (!cachedAnalysis || now - lastAnalysisAt >= 200 || state.running) {
+      cachedAnalysis = P.analyze(state.bodies);
+      if (cachedAnalysis.status === 'single' && state.merged) {
+        cachedAnalysis.status = 'collapsed';
+        cachedAnalysis.label = 'Collapsed: one body left';
+      }
+      lastAnalysisAt = now;
     }
+    const analysis = cachedAnalysis;
+
+    // Paused and nothing on screen changed: skip the redraw. The
+    // key covers the camera, the follow state and the selection,
+    // so a pan, a zoom or a click always redraws.
+    const drawKey = !state.running
+      ? [R.cam.cx, R.cam.cy, R.cam.scale, R.followId,
+         R.followOffset.x, R.followOffset.y, R.offset.x, R.offset.y,
+         state.selectedId, state.sideHoverId, state.trails,
+         state.showBelts, state.showRings, state.bodies.length].join('|')
+      : '';
+    if (drawKey && drawKey === lastDrawKey) {
+      UI.updateStats(analysis);
+      return;
+    }
+    lastDrawKey = drawKey;
 
     R.draw(state.bodies, {
       trails: state.trails,
@@ -388,6 +418,7 @@
   canvas.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
     dragging = true;
+    draggingNow = true;
     movedFar = false;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -416,6 +447,7 @@
 
   canvas.addEventListener('pointerup', function (e) {
     dragging = false;
+    draggingNow = false;
     canvas.style.cursor = 'grab';
           if (movedFar) return;
       const rect = canvas.getBoundingClientRect();
@@ -431,6 +463,11 @@
 
   canvas.addEventListener('pointerleave', function () {
     hideTooltip();
+  });
+
+  canvas.addEventListener('pointercancel', function () {
+    dragging = false;
+    draggingNow = false;
   });
 
   canvas.addEventListener('wheel', function (e) {

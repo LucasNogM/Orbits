@@ -542,16 +542,21 @@
             if ((tb[2] - cx) * sc + hw < vx0 || (tb[0] - cx) * sc + hw > vx1 ||
                 (tb[3] - cy) * sc + hh < vy0 || (tb[1] - cy) * sc + hh > vy1) continue;
           }
-          // Points far down the trail are drawn coarser: the same
-          // decimation the cap drop applies. If every other point
-          // is kept, the recent end stays smooth and the old end
-          // thins out instead of filling the path with segments the
-          // screen cannot show at this zoom.
+          // Long trails are drawn coarser, but only when they are
+          // big on screen. A trail that spans thousands of pixels
+          // needs at most about 512 segments; a small moon orbit
+          // keeps every point, so it stays round. Size comes from
+          // the bounding box maintained on push; without one, fall
+          // back to capping the segment count.
           let kStart = 0;
           let kStride = 1;
-          if (t.length > 1024) {
+          let trailPx = 0;
+          if (tb) {
+            trailPx = Math.max((tb[2] - tb[0]) * sc, (tb[3] - tb[1]) * sc);
+          }
+          if (t.length > 512 && (trailPx > 600 || !tb)) {
             kStart = 1;
-            kStride = Math.max(1, Math.floor(t.length / 1024));
+            kStride = Math.max(1, Math.ceil(t.length / 512));
           }
           ctx.beginPath();
           let pen = false;
