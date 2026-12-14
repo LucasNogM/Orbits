@@ -174,15 +174,30 @@
     const vp = 2 * Math.PI * Math.sqrt((1 + e) / (a * (1 - e)));
     const inc = (20 * Math.PI) / 180;
 
-    return [
-      makeBody({ name: 'Sun', type: 'star', comp: 'G', mass: 1, radiusKm: 695700 }),
-      makeBody({
-        name: 'Halley', type: 'comet', comp: 'ice',
-        mass: 1.1e-16, radiusKm: 5.5,
-        x: perihelion, y: 0, z: 0,
-        vx: 0, vy: vp * Math.cos(inc), vz: vp * Math.sin(inc)
-      })
-    ];
+    const list = [];
+
+    list.push(makeBody({ name: 'Sun', type: 'star', comp: 'G', mass: 1, radiusKm: 695700 }));
+
+    const earth = makeBody({
+      name: 'Earth', type: 'planet', comp: 'oceanic',
+      mass: 3.0035e-6, radiusKm: 6371,
+      x: 1, y: 0, z: 0, vy: Math.sqrt(P.G)
+    });
+    list.push(earth);
+
+    addMoon(list, earth, {
+      name: 'Moon', mass: 3.694e-8, radius: 1737, a: 0.00257, i: 5.1,
+      e: 0.055, angle: 0, comp: 'rocky'
+    });
+
+    list.push(makeBody({
+      name: 'Halley', type: 'comet', comp: 'ice',
+      mass: 1.1e-16, radiusKm: 5.5,
+      x: perihelion, y: 0, z: 0,
+      vx: 0, vy: vp * Math.cos(inc), vz: vp * Math.sin(inc)
+    }));
+
+    return list;
   }
 
   // ---------- full solar system ----------
