@@ -821,28 +821,70 @@
   // closer to Iapetus than Saturn is, but Iapetus sits far outside the
   // tiny Hill sphere of Titan. Picking Titan would tie a moon of Saturn
   // to another moon, and its drawn place would jump as Titan moved.
+  //
+  // No nearest-body fallback: a far dwarf planet must not become a
+  // "moon" of whichever planet passes nearest. Without a real host the
+  // answer is null, and the body stays on the plain world layout.
+  //
+  // Hysteresis: when two hosts compete (a moon between planets, a comet
+  // passing Earth and the Moon), the score hovers near 1 and the winner
+  // would flip frame to frame, and the drawn place would jump with it.
+  // Accept a challenger only when it beats the incumbent host by a wide
+  // margin (score at most half) and stays better for several calls.
+  // A first assignment needs the same sustained margin unless the
+  // winning score is clearly inside (at most half).
+  const hostMem = new Map(); // body -> {host, cand, candN}
   function trailHostOf(list, b) {
     let best = null;
     let bestScore = Infinity;
-    let nearest = null;
-    let nearD = Infinity;
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (o === b || !(o.mass > b.mass * 10)) continue;
       const d = Math.hypot(o.x - b.x, o.y - b.y, o.z - b.z);
       if (!(d > 0)) continue;
-      if (d < nearD) { nearD = d; nearest = o; }
       const up = heavierNear(list, o);
-      // A body with nothing heavier than itself gets no Hill limit: it is
-      // only the last resort, so its score must lose to any real host.
+      // A body with nothing heavier than itself gets no Hill limit.
       if (!up.host) continue;
       const hill = up.d * Math.cbrt(o.mass / (3 * up.host.mass));
       if (!(hill > 0)) continue;
       const score = d / hill;
       if (score < bestScore) { bestScore = score; best = o; }
     }
-    if (best && bestScore <= 1) return best;
-    return nearest;
+    const clear = best && bestScore <= 1;
+    const mem = hostMem.get(b);
+    if (mem && mem.host && list.indexOf(mem.host) < 0) hostMem.delete(b);
+    const cur = hostMem.get(b);
+    if (!clear) {
+      // No host now. Drop a stale incumbent at once only if it is gone
+      // or no longer a candidate at all; otherwise forget it, so a
+      // later contest starts clean instead of resurrecting an old host.
+      if (cur) hostMem.delete(b);
+      return null;
+    }
+    if (!cur || !cur.host) {
+      if (bestScore <= 0.5) { hostMem.set(b, { host: best, cand: null, candN: 0 }); return best; }
+      // Weak first winner: require it to persist for several calls.
+      const cand = cur ? cur.cand : null;
+      const n = cand === best ? (cur ? cur.candN + 1 : 1) : 1;
+      if (n >= 4) { hostMem.set(b, { host: best, cand: null, candN: 0 }); return best; }
+      hostMem.set(b, { host: null, cand: best, candN: n });
+      return null;
+    }
+    if (cur.host === best) {
+      cur.cand = null; cur.candN = 0;
+      return cur.host;
+    }
+    // Challenger against the incumbent: needs a wide, sustained win.
+    if (bestScore <= 0.5) {
+      const n = cur.cand === best ? cur.candN + 1 : 1;
+      if (n >= 4) { hostMem.set(b, { host: best, cand: null, candN: 0 }); return best; }
+      cur.cand = best; cur.candN = n;
+      // Keep the incumbent drawn while the challenger proves itself.
+      // But if the incumbent vanished from the list, fall through next call.
+      return cur.host;
+    }
+    cur.cand = null; cur.candN = 0;
+    return cur.host;
   }
 
   // Host of each body, worked out once per step instead of once per
