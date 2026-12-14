@@ -944,14 +944,62 @@
       if (!opts || !opts.fast) this.drawSide(bodies, opts);
     },
 
-    // Shared mapping for the side view, so drawing and hit-testing agree.
+        // Shared mapping for the side view, so drawing and hit-testing agree.
+    // The exaggerated height must not follow the current heights. A body
+    // crosses the plane at its farthest point with a small z near zero.
+    // A live fit then sends the height scale to its cap, and a slow drift
+    // in z looks like a jump from above the plane to below it. The scale
+    // instead comes from the orbit each body is on now: its semi-major
+    // axis around its host, times the sine of its inclination. That
+    // estimate changes only when the orbit itself changes. Remember it
+    // per body, keep the largest, and let it grow at once but shrink
+    // only slowly, so a close plane crossing never pumps the scale.
     sideTransform: function (bodies) {
       const com = P.comOf(bodies);
+      this._sideMem = this._sideMem || {};
       let maxZ = 0.02;
+      let maxSeen = maxZ;
       for (let i = 0; i < bodies.length; i++) {
-        const dz = Math.abs(bodies[i].z - com.z);
-        if (dz > maxZ) maxZ = dz;
+        const b = bodies[i];
+        if (b.particle) continue;
+        const dz = Math.abs(b.z - com.z);
+        if (dz > maxSeen) maxSeen = dz;
+        // Orbit height estimate for this body around its host.
+        let est = 0;
+        const host = P.trailHostOf(bodies, b);
+        if (host && host.mass > b.mass * 10) {
+          const rx = b.x - host.x, ry = b.y - host.y, rz = b.z - host.z;
+          const vx = b.vx - host.vx, vy = b.vy - host.vy, vz = b.vz - host.vz;
+          const r = Math.sqrt(rx * rx + ry * ry + rz * rz);
+          const mu = P.G * (host.mass + b.mass);
+          const v2 = vx * vx + vy * vy + vz * vz;
+          const eps = 0.5 * v2 - mu / r;
+          if (r > 1e-12 && eps < -1e-12) {
+            const aOrb = -mu / (2 * eps);
+            const hx = ry * vz - rz * vy;
+            const hy = rz * vx - rx * vz;
+            const hz = rx * vy - ry * vx;
+            const hLen = Math.sqrt(hx * hx + hy * hy + hz * hz);
+            if (hLen > 1e-15 && aOrb > 0) {
+              const sinI = Math.sqrt(hx * hx + hy * hy) / hLen;
+              est = aOrb * sinI;
+            }
+          }
+        }
+        if (!(est > 0)) continue;
+        const mem = this._sideMem[b.id];
+        if (!mem || est > mem.est) {
+          this._sideMem[b.id] = { est: est, com: com.z };
+        } else {
+          // Decay slowly toward the live estimate, never in one frame.
+          mem.est += (est - mem.est) * 0.002;
+        }
+        const use = Math.max(est, this._sideMem[b.id].est);
+        if (use > maxZ) maxZ = use;
       }
+      // The felt height is the orbit estimate; the live height covers a
+      // sudden edit, and the remembered peak stops a jump at crossing.
+      if (maxSeen > maxZ) maxZ = maxSeen;
       const scale = this.cam.scale;
       const exag = clamp((this.sh * 0.36) / (maxZ * scale), 1, 40);
       this.exag = exag;
