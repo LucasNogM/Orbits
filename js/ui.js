@@ -423,7 +423,9 @@
       app.loadPreset(key);
 
       if (typeof window.gtag === 'function') {
-        window.gtag('event', 'load_preset');
+        window.gtag('event', 'load_preset', {
+          preset_key: key
+        });
       }
     });
 
