@@ -216,6 +216,11 @@
       link.download = 'orbit-system.json';
       document.body.appendChild(link);
       link.click();
+
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'export_json');
+      }
+
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     },
@@ -279,6 +284,10 @@
           R.fit(state.bodies);
           UI.pushLog('System imported');
           app.setRunning(false);
+
+          if (typeof window.gtag === 'function') {
+            window.gtag('event', 'import_project');
+          }
         } catch (err) {
           window.alert('Could not import: ' + err.message);
         }
@@ -690,6 +699,11 @@
       link.download = source === sideCanvas ? 'orbits-side-view.png' : 'orbits.png';
       document.body.appendChild(link);
       link.click();
+
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'export_image');
+      }
+
       document.body.removeChild(link);
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     } catch (err) {
@@ -707,6 +721,11 @@
       }
       const blob = await exportBlob(source);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'copy_image');
+      }
+
       UI.pushLog('Image copied to clipboard');
     } catch (err) {
       UI.pushLog('Could not copy image: ' + err.message);

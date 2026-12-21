@@ -149,6 +149,12 @@
       vz: num('vz') * P.KM_S_TO_AU_YR,
       trail: []
     });
+
+    if (typeof window.gtag === 'function') {
+      window.gtag('event', 'add_body', {
+        body_type: type
+      });
+    }
   }
 
   function circularVelocity() {
@@ -415,6 +421,10 @@
       const key = this.value;
       this.value = '';
       app.loadPreset(key);
+
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'load_preset');
+      }
     });
 
     applyTypeDefaults();
@@ -475,11 +485,31 @@
     });
 
     $('btnPlay').addEventListener('click', function () {
-      app.setRunning(!app.state.running);
+      const starting = !app.state.running;
+      app.setRunning(starting);
+
+      if (starting && typeof window.gtag === 'function') {
+        window.gtag('event', 'start_simulation');
+      }
     });
-    $('btnStep').addEventListener('click', function () { app.step(); });
-    $('btnReset').addEventListener('click', function () { app.reset(); });
-    $('btnClear').addEventListener('click', function () { app.clear(); });
+    $('btnStep').addEventListener('click', function () {
+      app.step();
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'step_simulation');
+      }
+    });
+    $('btnReset').addEventListener('click', function () {
+      app.reset();
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'reset_simulation');
+      }
+    });
+    $('btnClear').addEventListener('click', function () {
+      app.clear();
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'clear_system');
+      }
+    });
     $('speed').addEventListener('input', UI.syncSpeed);
     $('trails').addEventListener('change', function () {
       app.setTrails(this.checked);
@@ -497,6 +527,9 @@
       const id = Number(row.dataset.id);
       if (e.target.closest('.del')) {
         app.remove(id);
+        if (typeof window.gtag === 'function') {
+          window.gtag('event', 'remove_body');
+        }
         return;
       }
       app.select(id);
@@ -555,7 +588,12 @@
     });
 
     $('edDelete').addEventListener('click', function () {
-      if (app.state.selectedId != null) app.remove(app.state.selectedId);
+      if (app.state.selectedId != null) {
+        app.remove(app.state.selectedId);
+        if (typeof window.gtag === 'function') {
+          window.gtag('event', 'remove_body');
+        }
+      }
     });
 
     $('btnExport').addEventListener('click', function () { app.exportJSON(); });
